@@ -91,6 +91,7 @@ export default function WatchPage({
   const [backupServers, setBackupServers] = useState([]);
   const [playerMode, setPlayerMode] = useState('native');
   const [isExtracting, setIsExtracting] = useState(false);
+  const [extractCompleted, setExtractCompleted] = useState(false);
   const [extractError, setExtractError] = useState(null);
   const [extractNonce, setExtractNonce] = useState(0);
   const [titleLogoUrl, setTitleLogoUrl] = useState(null);
@@ -105,6 +106,7 @@ export default function WatchPage({
   useEffect(() => {
     setCloudxFallbackActive(false);
     setPlayerMode('native');
+    setExtractCompleted(false);
     if (propSeason) setCurrentSeason(parseInt(propSeason, 10) || 1);
     if (routeInitialEpisode) {
       setCurrentEpisode(parseInt(routeInitialEpisode, 10) || 1);
@@ -408,6 +410,7 @@ export default function WatchPage({
 
     async function extractDirectStreams() {
       setIsExtracting(true);
+      setExtractCompleted(false);
       setExtractError(null);
       setCloudXStreams([]);
       setCloudXSubtitles([]);
@@ -451,7 +454,10 @@ export default function WatchPage({
           setExtractError(`Gagal menghubungi ekstraktor stream CloudX (${err.message}).`);
         }
       } finally {
-        if (!cancelled) setIsExtracting(false);
+        if (!cancelled) {
+          setIsExtracting(false);
+          setExtractCompleted(true);
+        }
       }
     }
 
@@ -635,10 +641,11 @@ export default function WatchPage({
       : `https://atlantic.bz/movie/${numericTmdbId}`;
   }, [backupServers, numericTmdbId, isSeries]);
 
-  // Auto-fallback to Vidora 4K Backup only when native CloudX extraction yields 0 streams
+  // Auto-fallback to Vidora 4K Backup ONLY after extraction finishes cleanly with 0 streams
   useEffect(() => {
     if (
       metadataReady &&
+      extractCompleted &&
       !isExtracting &&
       directStreams.length === 0 &&
       vidoraBackupUrl &&
@@ -647,7 +654,7 @@ export default function WatchPage({
     ) {
       setPlayerMode('vidora');
     }
-  }, [metadataReady, isExtracting, directStreams.length, vidoraBackupUrl, item?.isDubIndo, playerMode]);
+  }, [metadataReady, extractCompleted, isExtracting, directStreams.length, vidoraBackupUrl, item?.isDubIndo, playerMode]);
 
   const handleSeasonChange = (sNum) => {
     setCurrentSeason(sNum);
