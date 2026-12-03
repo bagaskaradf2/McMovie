@@ -481,7 +481,7 @@ export default function DetailPage({ type: propType }) {
             <div className="flex flex-wrap items-center gap-2 mb-3">
               {item.isDubIndo ? (
                 <span className="px-2.5 py-0.5 text-xs font-bold rounded-md bg-emerald-500 text-black">
-                  🇮🇩 DUBBING INDONESIA
+                  DUBBING INDONESIA
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 text-xs font-bold rounded-md bg-white/10 text-white border border-white/20">
@@ -664,7 +664,7 @@ export default function DetailPage({ type: propType }) {
                   ))}
                 </div>
                 <span className="ml-auto text-[11px] text-zinc-400 hidden sm:inline">
-                  ⚡ Episode Full HD
+                  Episode Full HD
                 </span>
               </div>
             )}

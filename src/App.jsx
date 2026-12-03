@@ -753,7 +753,7 @@ export default function App() {
 
                       <ContentRail
                         eyebrow="NETFLIX INDONESIA"
-                        title="Film & Series Indonesia Terbaru di Netflix 🇮🇩"
+                        title="Film & Series Indonesia Terbaru di Netflix"
                         cardVariant="landscape"
                         items={deduplicatedHomeRails.netflixIndo}
                         onMovieClick={handleOpenDetail}
@@ -1160,7 +1160,7 @@ export default function App() {
                     <div className="pt-24 lg:pt-28 px-4 sm:px-6 lg:px-10 max-w-[1400px] mx-auto">
                       <div className="mb-6">
                         <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-500/20 text-red-300 border border-red-500/30 mb-2">
-                          🇮🇩 Update Bulanan • {new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date())}
+                          Update Bulanan • {new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date())}
                         </span>
                         <div className="flex flex-wrap items-center gap-3">
                           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -1179,7 +1179,7 @@ export default function App() {
 
                       <div className="flex flex-wrap items-center gap-2 mb-6">
                         {[
-                          { id: 'netflix', label: `Terbaru di Netflix ${currentYear} 🇮🇩` },
+                          { id: 'netflix', label: `Terbaru di Netflix ${currentYear}` },
                           { id: 'bioskop', label: 'Bioskop Indonesia' },
                           { id: 'series', label: 'Series Indonesia' },
                           { id: 'cloudx', label: 'Katalog Indonesia Lainnya' },
@@ -1294,7 +1294,7 @@ export default function App() {
                     <div className="pt-24 lg:pt-28 px-4 sm:px-6 lg:px-10 max-w-[1400px] mx-auto">
                       <div className="mb-6">
                         <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mb-2">
-                          🇮🇩 Audio Dubbing Bahasa Indonesia
+                          Audio Dubbing Bahasa Indonesia
                         </span>
                         <div className="flex flex-wrap items-center gap-3">
                           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">

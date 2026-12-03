@@ -175,9 +175,11 @@ export default function SearchModal({
           )}
           <button
             onClick={onClose}
-            className="px-2 py-0.5 rounded-md bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-[10px] font-semibold text-zinc-300 transition-colors"
+            className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-300 hover:text-white transition-colors"
+            title="Tutup"
+            aria-label="Tutup pencarian"
           >
-            ESC
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -263,20 +265,9 @@ export default function SearchModal({
           )}
         </div>
 
-        {/* Footer Keyboard Hints */}
-        <div className="px-4 py-2.5 border-t border-white/[0.08] bg-black/25 flex items-center justify-between text-[11px] text-zinc-400">
-          <div className="hidden sm:flex items-center gap-3">
-            <span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">↑↓</kbd> navigasi
-            </span>
-            <span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">↵</kbd> buka
-            </span>
-            <span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-200">esc</kbd> tutup
-            </span>
-          </div>
-          <span className="ml-auto text-zinc-300 font-medium">
+        {/* Footer Result Count */}
+        <div className="px-4 py-2.5 border-t border-white/[0.08] bg-black/25 flex items-center justify-end text-[11px] text-zinc-400">
+          <span className="text-zinc-300 font-medium">
             {results.length > 0 ? `${results.length} hasil ditemukan` : currentProviderObj.name}
           </span>
         </div>

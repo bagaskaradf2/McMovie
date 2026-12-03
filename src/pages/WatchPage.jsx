@@ -515,7 +515,7 @@ export default function WatchPage({
       if (primaryResolved && !DubIndoService.isBrokenUvideoHost(primaryResolved)) {
         list.push({
           id: `dub_wasabi_ep_${currentEpisode}`,
-          label: '🇮🇩 Dub Indo Direct (HD)',
+          label: 'Dub Indo Direct (HD)',
           url: primaryResolved,
           type: 'mp4',
           provider: 'dubindo',
@@ -525,7 +525,7 @@ export default function WatchPage({
       if (baseUrl && baseUrl !== primaryResolved) {
         list.push({
           id: `dub_primary_ep_${currentEpisode}`,
-          label: '🇮🇩 Dub Indo Mirror 1',
+          label: 'Dub Indo Mirror 1',
           url: baseUrl,
           type: 'mp4',
           provider: 'dubindo',
@@ -535,7 +535,7 @@ export default function WatchPage({
       if (!isSeries && item.streamBackupUrl && !DubIndoService.isBrokenUvideoHost(item.streamBackupUrl) && item.streamBackupUrl !== baseUrl) {
         list.push({
           id: 'dub_backup',
-          label: '🇮🇩 Dub Indo CDN Backup',
+          label: 'Dub Indo CDN Backup',
           url: item.streamBackupUrl,
           type: 'mp4',
           provider: 'dubindo',
@@ -571,7 +571,7 @@ export default function WatchPage({
     if (mbUrl) {
       list.push({
         id: 'moviebox_direct',
-        label: '⚡ MovieBox Direct HD',
+        label: 'MovieBox Direct HD',
         url: mbUrl,
         type: /\.m3u8(\?|$)/i.test(mbUrl) ? 'hls' : 'mp4',
         provider: 'moviebox',
@@ -588,7 +588,7 @@ export default function WatchPage({
     if (item.hasDubIndo && item.dubStreamUrl && !DubIndoService.isBrokenUvideoHost(item.dubStreamUrl) && item.dubStreamUrl !== mbUrl) {
       list.push({
         id: 'dub_alt',
-        label: '🇮🇩 Audio Dubbing Indonesia',
+        label: 'Audio Dubbing Indonesia',
         url: item.directWasabiUrl || item.dubStreamUrl,
         type: 'mp4',
         provider: 'dubindo',
@@ -766,7 +766,7 @@ export default function WatchPage({
           <div className="flex flex-wrap items-center gap-2">
             {isPlayingDub ? (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500 text-black">
-                🇮🇩 Audio Dubbing Indonesia
+                Audio Dubbing Indonesia
               </span>
             ) : (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10">

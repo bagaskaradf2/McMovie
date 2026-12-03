@@ -205,7 +205,7 @@ export function getStreamMirrors(rawUrl) {
   if (rawUrl && rawUrl.includes('/upload/videos/')) {
     mirrors.push({
       id: 'dub_direct',
-      name: '🇮🇩 Dubbing Indo (Server Utama)',
+      name: 'Dubbing Indo (Server Utama)',
       badge: 'Cloudflare 4K',
       url: rawUrl,
       isDirect: true,
@@ -214,7 +214,7 @@ export function getStreamMirrors(rawUrl) {
       const rel = rawUrl.replace(/^https?:\/\/[^\/]+\//, '');
       mirrors.push({
         id: 'dub_redirect',
-        name: '🇮🇩 Dubbing Indo (Server Cadangan)',
+        name: 'Dubbing Indo (Server Cadangan)',
         badge: 'Cloudflare Mirror',
         url: `https://stream.dubbindo.site/${rel}`,
         isDirect: true,

@@ -28,9 +28,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'moviebox',
     name: 'MovieBox',
-    tag: '⚡ MovieBox',
+    tag: 'MovieBox',
     icon: 'Zap',
-    badge: '⚡ MovieBox',
+    badge: 'MovieBox',
     description: 'Direct 4K Streams, Box Office & Netflix Original Series',
     color: 'from-amber-500 to-yellow-600',
     border: 'border-amber-500/30 text-amber-300 bg-amber-500/10'
@@ -38,9 +38,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'idlix',
     name: 'Idlix',
-    tag: '🎬 Idlix',
+    tag: 'Idlix',
     icon: 'Film',
-    badge: '🎬 Idlix',
+    badge: 'Idlix',
     description: 'Film Bioskop & Serial Subtitle Indonesia Terlengkap',
     color: 'from-emerald-500 to-teal-600',
     border: 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10'
@@ -48,9 +48,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'klikxxi',
     name: 'KlikXXI',
-    tag: '🍿 KlikXXI',
+    tag: 'KlikXXI',
     icon: 'Clapperboard',
-    badge: '🍿 KlikXXI',
+    badge: 'KlikXXI',
     description: 'Streaming Film Bioskop & Series Indonesia XXI',
     color: 'from-rose-500 to-pink-600',
     border: 'border-rose-500/30 text-rose-300 bg-rose-500/10'
@@ -58,9 +58,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'layarkaca',
     name: 'LayarKaca (LK21)',
-    tag: '🎥 LK21',
+    tag: 'LK21',
     icon: 'Tv',
-    badge: '🎥 LK21',
+    badge: 'LK21',
     description: 'LayarKaca21 Film Bioskop Indonesia & Hollywood',
     color: 'from-blue-500 to-cyan-600',
     border: 'border-blue-500/30 text-blue-300 bg-blue-500/10'
@@ -68,9 +68,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'ngefilm',
     name: 'Ngefilm',
-    tag: '🎞️ Ngefilm',
+    tag: 'Ngefilm',
     icon: 'Video',
-    badge: '🎞️ Ngefilm',
+    badge: 'Ngefilm',
     description: 'Koleksi Film Indonesia, Horror, dan Series Asia',
     color: 'from-indigo-500 to-purple-600',
     border: 'border-indigo-500/30 text-indigo-300 bg-indigo-500/10'
@@ -78,9 +78,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'pusatfilm',
     name: 'PusatFilm / Savefilm',
-    tag: '💿 PusatFilm',
+    tag: 'PusatFilm',
     icon: 'Disc',
-    badge: '💿 PusatFilm',
+    badge: 'PusatFilm',
     description: 'Pusat Film Bioskop 21 & Drama Terupdate',
     color: 'from-violet-500 to-fuchsia-600',
     border: 'border-violet-500/30 text-violet-300 bg-violet-500/10'
@@ -88,9 +88,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'sflix',
     name: 'Sflix Global',
-    tag: '🌐 Sflix',
+    tag: 'Sflix',
     icon: 'Globe',
-    badge: '🌐 Sflix',
+    badge: 'Sflix',
     description: 'Streaming Mancanegara Full HD & 4K',
     color: 'from-sky-500 to-blue-600',
     border: 'border-sky-500/30 text-sky-300 bg-sky-500/10'
@@ -98,9 +98,9 @@ export const CLOUDX_PROVIDERS = [
   {
     id: 'dubindo',
     name: 'Dub Indo',
-    tag: '🇮🇩 Dub Indo',
+    tag: 'Dub Indo',
     icon: 'Mic',
-    badge: '🇮🇩 Dub Indo',
+    badge: 'Dub Indo',
     description: 'Film Layar Lebar Suara Bahasa Indonesia Resmi',
     color: 'from-emerald-600 to-green-700',
     border: 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10'
@@ -139,12 +139,12 @@ export const CloudXService = {
         ...(catalog.trending_movies || []),
         ...(catalog.sinetron_series || [])
       ];
-      return combined.map(i => ({ ...i, provider: 'moviebox', badge: '⚡ MovieBox' }));
+      return combined.map(i => ({ ...i, provider: 'moviebox', badge: 'MovieBox' }));
     }
 
     if (providerId === 'dubindo') {
       const dubMovies = await DubIndoService.getTopMovies(60);
-      return dubMovies.map(i => ({ ...i, provider: 'dubindo', badge: '🇮🇩 Dub Indo' }));
+      return dubMovies.map(i => ({ ...i, provider: 'dubindo', badge: 'Dub Indo' }));
     }
 
     const all = await this.getCatalog();
@@ -165,7 +165,7 @@ export const CloudXService = {
       return (mbRes || []).map(i => ({
         ...i,
         provider: 'moviebox',
-        badge: '⚡ MovieBox'
+        badge: 'MovieBox'
       }));
     }
 
@@ -175,7 +175,7 @@ export const CloudXService = {
       return (dubRes || []).map(i => ({
         ...i,
         provider: 'dubindo',
-        badge: '🇮🇩 Dub Indo'
+        badge: 'Dub Indo'
       }));
     }
 
@@ -203,9 +203,9 @@ export const CloudXService = {
       TmdbService.searchMulti(q).catch(() => [])
     ]);
 
-    const taggedMb = (mbRes || []).map(i => ({ ...i, provider: 'moviebox', badge: '⚡ MovieBox' }));
-    const taggedDub = (dubRes || []).map(i => ({ ...i, provider: 'dubindo', badge: '🇮🇩 Dub Indo' }));
-    const taggedTmdb = (tmdbRes || []).map(i => ({ ...i, provider: 'sflix', badge: '🌐 Sflix' }));
+    const taggedMb = (mbRes || []).map(i => ({ ...i, provider: 'moviebox', badge: 'MovieBox' }));
+    const taggedDub = (dubRes || []).map(i => ({ ...i, provider: 'dubindo', badge: 'Dub Indo' }));
+    const taggedTmdb = (tmdbRes || []).map(i => ({ ...i, provider: 'sflix', badge: 'Sflix' }));
 
     // Merge and prioritize CloudX verified provider items and Dub Indo
     const combined = [

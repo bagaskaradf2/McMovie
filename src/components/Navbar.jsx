@@ -137,11 +137,11 @@ export default function Navbar({
         <div className="flex items-center gap-1 pr-0.5 flex-none">
           <button
             onClick={onOpenSearch}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-zinc-300 hover:text-white transition-all text-xs"
-            title="Cari film & series (Ctrl+K)"
+            className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-zinc-300 hover:text-white transition-all flex items-center justify-center"
+            title="Cari film & series"
+            aria-label="Cari film dan series"
           >
-            <Search className="w-3.5 h-3.5" />
-            <kbd className="hidden xl:inline text-[10px] text-zinc-400 font-medium">Ctrl K</kbd>
+            <Search className="w-4 h-4" />
           </button>
 
           <button

@@ -1468,7 +1468,7 @@ export default function CinemaPlayer({
 
                   {isDubAudio && (
                     <span className="text-[11px] font-bold text-emerald-400 hidden sm:inline">
-                      🇮🇩 Dub Indo
+                      Dub Indo
                     </span>
                   )}
                 </div>
