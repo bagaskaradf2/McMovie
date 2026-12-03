@@ -12,6 +12,7 @@ import { DubIndoService } from './services/dubIndoService';
 import { StorageService } from './services/storageService';
 
 const DetailPage = lazy(() => import('./pages/DetailPage'));
+const DownloadPage = lazy(() => import('./pages/DownloadPage'));
 const MovieWatchRoute = lazy(() =>
   import('./pages/WatchRouteWrapper').then((m) => ({ default: m.MovieWatchRoute }))
 );
@@ -648,6 +649,7 @@ export default function App() {
             <Route path="/tv/:id" element={<DetailPage type="tv" />} />
             <Route path="/dub/:id" element={<DetailPage type="dub" />} />
             <Route path="/detail/:type/:id" element={<DetailPage />} />
+            <Route path="/download" element={<DownloadPage />} />
 
             <Route path="/watch/movie/:id" element={<MovieWatchRoute />} />
             <Route path="/watch/tv/:id" element={<TvWatchRoute />} />
@@ -1374,6 +1376,12 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-4 text-[11px] text-zinc-500">
+            <button
+              onClick={() => navigate('/download')}
+              className="text-zinc-300 hover:text-white font-semibold transition-colors"
+            >
+              Download App Android
+            </button>
             <span>McMovies &copy; {currentYear}</span>
           </div>
         </div>

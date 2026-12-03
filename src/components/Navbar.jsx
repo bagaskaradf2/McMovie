@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
   Bookmark,
@@ -9,6 +10,7 @@ import {
   Flame,
   Sparkles,
   Mic,
+  Smartphone,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -29,6 +31,7 @@ export default function Navbar({
   watchlistCount = 0,
   historyCount = 0,
 }) {
+  const navigate = useNavigate();
   const navContainerRef = useRef(null);
   const tabRefs = useRef(new Map());
   const [indicator, setIndicator] = useState({ left: 0, width: 0, visible: false });
@@ -136,6 +139,15 @@ export default function Navbar({
         {/* Utility Icons */}
         <div className="flex items-center gap-1 pr-0.5 flex-none">
           <button
+            onClick={() => navigate('/download')}
+            className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 transition-all text-xs font-bold"
+            title="Unduh Aplikasi Android"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Download App</span>
+          </button>
+
+          <button
             onClick={onOpenSearch}
             className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-zinc-300 hover:text-white transition-all flex items-center justify-center"
             title="Cari film & series"
@@ -184,6 +196,15 @@ export default function Navbar({
         </button>
 
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => navigate('/download')}
+            className="w-8 h-8 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center transition-colors"
+            title="Unduh Aplikasi Android"
+            aria-label="Unduh Aplikasi Android"
+          >
+            <Smartphone className="w-4 h-4" />
+          </button>
+
           <button
             onClick={onOpenSearch}
             className="w-8 h-8 rounded-full bg-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center transition-colors"
