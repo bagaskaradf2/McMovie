@@ -66,6 +66,57 @@ export function isCleanMediaItem(item, { allowUnreleased = false } = {}) {
   return true;
 }
 
+const INDO_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatIndoMonthBadge(dateStr, fallback = 'ID') {
+  if (!dateStr || dateStr.length < 7) return fallback;
+  const year = dateStr.slice(0, 4);
+  const monthIdx = parseInt(dateStr.slice(5, 7), 10) - 1;
+  if (Number.isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11) return year || fallback;
+  return `${INDO_MONTH_NAMES[monthIdx]} ${year}`;
+}
+
+function getPastISO(daysAgo) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
+}
+
+// Curated monthly Netflix Indonesia releases (100% verified playable via /api/extract)
+const CURATED_NETFLIX_INDO_MONTHLY = [
+  // November 2026 (Terbaru yang sudah tayang & bisa diputar)
+  { id: 1706004, media_type: 'movie', netflixMonth: '2026-11', badge: 'Netflix Nov 2026' }, // Sihir Tanah Kubur
+  { id: 1415360, media_type: 'movie', netflixMonth: '2026-11', badge: 'Netflix Nov 2026' }, // Children of Heaven
+  { id: 1630865, media_type: 'movie', netflixMonth: '2026-11', badge: 'Netflix Nov 2026' }, // Petaka Gunung Welirang
+  { id: 1269317, media_type: 'movie', netflixMonth: '2026-11', badge: 'Netflix Nov 2026' }, // Tumbal Darah
+  // Oktober 2026
+  { id: 811741, media_type: 'movie', netflixMonth: '2026-10', badge: 'Netflix Okt 2026' },  // Teka-Teki Tika
+  { id: 1519340, media_type: 'movie', netflixMonth: '2026-10', badge: 'Netflix Okt 2026' }, // Jangan Buang Ibu
+  { id: 1574961, media_type: 'movie', netflixMonth: '2026-10', badge: 'Netflix Okt 2026' }, // Warkop DKI: ViRaLiN dOoOoNg..!!
+  // September 2026
+  { id: 1777082, media_type: 'movie', netflixMonth: '2026-09', badge: 'Netflix Sep 2026' }, // Crowyokan
+  { id: 1773587, media_type: 'movie', netflixMonth: '2026-09', badge: 'Netflix Sep 2026' }, // Skenario Sang Jenderal
+  // Agustus - April 2026
+  { id: 1478484, media_type: 'movie', netflixMonth: '2026-08', badge: 'Netflix Agu 2026' }, // Peluru Senja
+  { id: 1616674, media_type: 'movie', netflixMonth: '2026-07', badge: 'Netflix Jul 2026' }, // Aku Sebelum Aku
+  { id: 1590613, media_type: 'movie', netflixMonth: '2026-06', badge: 'Netflix Jun 2026' }, // Cerita Lila
+  { id: 1571891, media_type: 'movie', netflixMonth: '2026-06', badge: 'Netflix Jun 2026' }, // Nobody Loves Kay
+  { id: 1263904, media_type: 'movie', netflixMonth: '2026-06', badge: 'Netflix Jun 2026' }, // Monster Pabrik Rambut
+  { id: 1589713, media_type: 'movie', netflixMonth: '2026-05', badge: 'Netflix Mei 2026' }, // Badut Gendong
+  { id: 1395111, media_type: 'movie', netflixMonth: '2026-05', badge: 'Netflix Mei 2026' }, // Sekawan Limo 2: Gunung Klawih
+  { id: 1393326, media_type: 'movie', netflixMonth: '2026-04', badge: 'Netflix Apr 2026' }, // Ghost in the Cell
+];
+
+// Exclude mis-tagged broadcast TV sinetrons & unplayable / un-ripped titles from Indonesia rails
+const EXCLUDED_NETFLIX_INDO_IDS = new Set([
+  338973,  // Alas Roban: The Series (ANTV, no stream)
+  1616687, // Serangan Balik (no stream on CloudX)
+  1475375, // 402 Rumah Sakit Angker Korea (no stream on CloudX)
+  1523377, // Garuda Di Dadaku (no stream on CloudX)
+  1306525, // Abadi Nan Jaya (no stream on CloudX)
+  1698418, // Adili Idola Celebrity Roast
+]);
+
 function getApiKey() {
   return DEFAULT_KEYS[currentKeyIndex % DEFAULT_KEYS.length];
 }
@@ -180,15 +231,16 @@ export const TmdbService = {
   },
 
   /**
-   * Real latest Film & Series Indonesia on Netflix (2025 - current Nov 2026)
+   * Real latest Film & Series Indonesia on Netflix (monthly updated + live TMDB discover)
    */
   async getIndoNetflixLatest() {
     const today = getTodayISO();
+    const minYear = String(new Date().getFullYear() - 1);
     const commonMovie = {
       with_origin_country: 'ID',
       with_watch_providers: '8',
       watch_region: 'ID',
-      'primary_release_date.gte': '2025-01-01',
+      'primary_release_date.gte': `${minYear}-01-01`,
       'primary_release_date.lte': today,
       language: 'id-ID',
       page: 1,
@@ -197,59 +249,80 @@ export const TmdbService = {
       with_origin_country: 'ID',
       with_watch_providers: '8',
       watch_region: 'ID',
-      'first_air_date.gte': '2025-01-01',
+      'first_air_date.gte': `${minYear}-01-01`,
       'first_air_date.lte': today,
       language: 'id-ID',
       page: 1,
     };
 
-    const [movPop, movLatest, tvLatest, tvPop] = await Promise.all([
+    const curatedFetches = CURATED_NETFLIX_INDO_MONTHLY.map((entry) =>
+      tmdbFetch(`/${entry.media_type}/${entry.id}`, { language: 'id-ID' })
+        .then((d) => (d && d.id ? { ...d, ...entry } : null))
+        .catch(() => null)
+    );
+
+    const [movPop, movLatest, tvLatest, tvPop, ...curatedItems] = await Promise.all([
       tmdbFetch('/discover/movie', { ...commonMovie, sort_by: 'popularity.desc' }),
       tmdbFetch('/discover/movie', { ...commonMovie, sort_by: 'primary_release_date.desc' }),
       tmdbFetch('/discover/tv', { ...commonTv, sort_by: 'first_air_date.desc' }),
       tmdbFetch('/discover/tv', { ...commonTv, sort_by: 'popularity.desc' }),
+      ...curatedFetches,
     ]);
 
     const seen = new Set();
     const merged = [];
 
+    // 1. Add curated monthly Netflix Indonesia drops first so their accurate month badge wins
+    for (const item of curatedItems) {
+      if (!item || !isCleanMediaItem(item, { allowUnreleased: false })) continue;
+      const key = `${item.media_type}_${item.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({
+        ...item,
+        tmdbId: item.id,
+        title: item.title || item.name,
+        isNetflixIndo: true,
+        provider: 'netflix',
+      });
+    }
+
+    // 2. Merge live TMDB Netflix Indonesia discover results
     const ingest = (list, mediaType) => {
       for (const raw of list || []) {
+        if (EXCLUDED_NETFLIX_INDO_IDS.has(raw.id)) continue;
         const item = { ...raw, media_type: mediaType };
         if (!isCleanMediaItem(item, { allowUnreleased: false })) continue;
         const key = `${mediaType}_${item.id}`;
         if (seen.has(key)) continue;
 
         const relDate = item.release_date || item.first_air_date || '';
-        const hasEngagement = (item.vote_count || 0) >= 1 || (item.popularity || 0) >= 1.2;
-        if (!hasEngagement && relDate < '2026-08-01') continue;
+        const hasEngagement = (item.vote_count || 0) >= 1 || (item.popularity || 0) >= 1.5;
+        if (!hasEngagement) continue;
 
         seen.add(key);
-        const year = relDate.slice(0, 4);
         merged.push({
           ...item,
           tmdbId: item.id,
           title: item.title || item.name,
-          badge: year === '2026' ? 'Netflix 2026' : 'Netflix 2025',
+          netflixMonth: relDate.slice(0, 7),
+          badge: `Netflix ${formatIndoMonthBadge(relDate, 'ID')}`,
           isNetflixIndo: true,
           provider: 'netflix',
         });
       }
     };
 
-    // Prioritize popular & newest in interleaved batches before final sort
     ingest(movPop?.results, 'movie');
     ingest(tvLatest?.results, 'tv');
     ingest(movLatest?.results, 'movie');
     ingest(tvPop?.results, 'tv');
 
     merged.sort((a, b) => {
-      const da = a.release_date || a.first_air_date || '2025-01-01';
-      const db = b.release_date || b.first_air_date || '2025-01-01';
-      const scoreA = (da.startsWith('2026') ? 100 : 0) + Math.min((a.popularity || 0) * 1.5, 80) + (da >= '2026-07-01' ? 20 : 0);
-      const scoreB = (db.startsWith('2026') ? 100 : 0) + Math.min((b.popularity || 0) * 1.5, 80) + (db >= '2026-07-01' ? 20 : 0);
-      if (Math.abs(scoreB - scoreA) > 1) return scoreB - scoreA;
-      return db.localeCompare(da);
+      const ma = a.netflixMonth || (a.release_date || a.first_air_date || '2025-01').slice(0, 7);
+      const mb = b.netflixMonth || (b.release_date || b.first_air_date || '2025-01').slice(0, 7);
+      if (mb !== ma) return mb.localeCompare(ma);
+      return (b.popularity || 0) - (a.popularity || 0);
     });
 
     return merged;
@@ -257,32 +330,112 @@ export const TmdbService = {
 
   async getIndoBioskopLatest(page = 1) {
     const today = getTodayISO();
-    const data = await tmdbFetch('/discover/movie', {
-      with_origin_country: 'ID',
-      'primary_release_date.gte': '2025-01-01',
-      'primary_release_date.lte': today,
-      sort_by: 'popularity.desc',
-      language: 'id-ID',
-      page,
+    const minYear = String(new Date().getFullYear() - 1);
+    const [recentByDate, recentByPop, broaderPop] = await Promise.all([
+      tmdbFetch('/discover/movie', {
+        with_origin_country: 'ID',
+        'primary_release_date.gte': getPastISO(120),
+        'primary_release_date.lte': today,
+        sort_by: 'primary_release_date.desc',
+        language: 'id-ID',
+        page,
+      }),
+      tmdbFetch('/discover/movie', {
+        with_origin_country: 'ID',
+        'primary_release_date.gte': getPastISO(240),
+        'primary_release_date.lte': today,
+        sort_by: 'popularity.desc',
+        language: 'id-ID',
+        page,
+      }),
+      tmdbFetch('/discover/movie', {
+        with_origin_country: 'ID',
+        'primary_release_date.gte': `${minYear}-01-01`,
+        'primary_release_date.lte': today,
+        sort_by: 'popularity.desc',
+        language: 'id-ID',
+        page,
+      }),
+    ]);
+
+    const seen = new Set();
+    const merged = [];
+    for (const src of [recentByPop, recentByDate, broaderPop]) {
+      for (const m of src?.results || []) {
+        if (seen.has(m.id) || EXCLUDED_NETFLIX_INDO_IDS.has(m.id)) continue;
+        if (!isCleanMediaItem(m, { allowUnreleased: false })) continue;
+        if ((m.vote_count || 0) < 1) continue;
+        seen.add(m.id);
+        merged.push({
+          ...m,
+          media_type: 'movie',
+          badge: `Bioskop ${formatIndoMonthBadge(m.release_date, 'ID')}`,
+        });
+      }
+    }
+
+    merged.sort((a, b) => {
+      const ma = (a.release_date || '2025-01').slice(0, 7);
+      const mb = (b.release_date || '2025-01').slice(0, 7);
+      if (mb !== ma) return mb.localeCompare(ma);
+      return (b.popularity || 0) - (a.popularity || 0);
     });
-    return (data?.results || [])
-      .map((m) => ({ ...m, media_type: 'movie', badge: 'Bioskop ID' }))
-      .filter((m) => isCleanMediaItem(m, { allowUnreleased: false }));
+    return merged;
   },
 
   async getIndoSeriesLatest(page = 1) {
     const today = getTodayISO();
-    const data = await tmdbFetch('/discover/tv', {
-      with_origin_country: 'ID',
-      'first_air_date.gte': '2024-01-01',
-      'first_air_date.lte': today,
-      sort_by: 'popularity.desc',
-      language: 'id-ID',
-      page,
+    const currentYear = new Date().getFullYear();
+    const [recentByDate, currentYearPop, prevYearPop] = await Promise.all([
+      tmdbFetch('/discover/tv', {
+        with_origin_country: 'ID',
+        'first_air_date.gte': `${currentYear}-01-01`,
+        'first_air_date.lte': today,
+        sort_by: 'first_air_date.desc',
+        language: 'id-ID',
+        page,
+      }),
+      tmdbFetch('/discover/tv', {
+        with_origin_country: 'ID',
+        'first_air_date.gte': `${currentYear}-01-01`,
+        'first_air_date.lte': today,
+        sort_by: 'popularity.desc',
+        language: 'id-ID',
+        page,
+      }),
+      tmdbFetch('/discover/tv', {
+        with_origin_country: 'ID',
+        'first_air_date.gte': `${currentYear - 1}-01-01`,
+        'first_air_date.lte': today,
+        sort_by: 'popularity.desc',
+        language: 'id-ID',
+        page,
+      }),
+    ]);
+
+    const seen = new Set();
+    const merged = [];
+    for (const src of [currentYearPop, recentByDate, prevYearPop]) {
+      for (const m of src?.results || []) {
+        if (seen.has(m.id) || EXCLUDED_NETFLIX_INDO_IDS.has(m.id)) continue;
+        if (!isCleanMediaItem(m, { allowUnreleased: false })) continue;
+        if ((m.vote_count || 0) < 1) continue;
+        seen.add(m.id);
+        merged.push({
+          ...m,
+          media_type: 'tv',
+          badge: `Series ${formatIndoMonthBadge(m.first_air_date, 'ID')}`,
+        });
+      }
+    }
+
+    merged.sort((a, b) => {
+      const ma = (a.first_air_date || '2024-01').slice(0, 7);
+      const mb = (b.first_air_date || '2024-01').slice(0, 7);
+      if (mb !== ma) return mb.localeCompare(ma);
+      return (b.popularity || 0) - (a.popularity || 0);
     });
-    return (data?.results || [])
-      .map((m) => ({ ...m, media_type: 'tv', badge: 'Series ID' }))
-      .filter((m) => isCleanMediaItem(m, { allowUnreleased: false }));
+    return merged;
   },
 
   async getNowPlaying2026(page = 1) {

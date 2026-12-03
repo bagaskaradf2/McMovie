@@ -1160,7 +1160,7 @@ export default function App() {
                     <div className="pt-24 lg:pt-28 px-4 sm:px-6 lg:px-10 max-w-[1400px] mx-auto">
                       <div className="mb-6">
                         <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-500/20 text-red-300 border border-red-500/30 mb-2">
-                          🇮🇩 Rilis Terbaru {currentYear - 1} & {currentYear}
+                          🇮🇩 Update Bulanan • {new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date())}
                         </span>
                         <div className="flex flex-wrap items-center gap-3">
                           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
@@ -1173,7 +1173,7 @@ export default function App() {
                           )}
                         </div>
                         <p className="text-sm text-zinc-400 mt-1 max-w-2xl">
-                          Koleksi resmi rilis terbaru Indonesia di Netflix, bioskop tanah air, dan series lokal.
+                          Koleksi rilis terbaru Indonesia tiap bulan di Netflix, bioskop tanah air, dan series lokal.
                         </p>
                       </div>
 
