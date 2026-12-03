@@ -46,6 +46,81 @@ function streamScore(s) {
   return score;
 }
 
+async function fetchGraniteSubtitles(tmdbId, type, season, episode) {
+  if (!tmdbId) return [];
+  try {
+    const endpoint =
+      type === 'tv'
+        ? `https://sub.vdrk.site/v1/tv/${tmdbId}/${season}/${episode}`
+        : `https://sub.vdrk.site/v1/movie/${tmdbId}`;
+    const res = await fetch(endpoint, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        Referer: 'https://vidora.ac/',
+      },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return [];
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+
+    const valid = list.filter((e) => e && typeof e.file === 'string' && e.file.startsWith('http') && e.label);
+    const indo = valid.filter((e) => /indo/i.test(e.label)).slice(0, 2);
+    const engNonHi = valid.filter((e) => /^english(?:\s*\d+)?$/i.test(e.label.trim()));
+    const engAny = valid.filter((e) => /^english\b/i.test(e.label.trim()));
+    const eng = (engNonHi.length > 0 ? engNonHi : engAny).slice(0, 2);
+    const malay = valid.filter((e) => /malay/i.test(e.label)).slice(0, 1);
+
+    const out = [];
+    const pushTrack = (entry, lang, displayPrefix) => {
+      try {
+        const encoded = encodeURI(entry.file.trim());
+        out.push({
+          url: encoded,
+          label: displayPrefix ? `${displayPrefix} (${entry.label.trim()})` : entry.label.trim(),
+          lang,
+          referer: 'https://vidora.ac/',
+        });
+      } catch {}
+    };
+    for (const e of indo) pushTrack(e, 'id', 'Indonesia');
+    for (const e of eng) pushTrack(e, 'en', 'English');
+    for (const e of malay) pushTrack(e, 'ms', 'Malay');
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function buildBackupServers(tmdbId, type, season, episode) {
+  if (!tmdbId) return [];
+  const qs = 'primaryColor=ffffff&secondaryColor=141418&iconColor=ffffff&title=false&poster=true&autoplay=true&nextbutton=false';
+  const vidoraUrl =
+    type === 'tv'
+      ? `https://vidora.ac/tv/${tmdbId}/${season}/${episode}?${qs}`
+      : `https://vidora.ac/movie/${tmdbId}?${qs}`;
+  const atlanticUrl =
+    type === 'tv'
+      ? `https://atlantic.bz/tv/${tmdbId}`
+      : `https://atlantic.bz/movie/${tmdbId}`;
+  return [
+    {
+      id: 'vidora_4k',
+      label: 'Vidora 4K (Backup)',
+      provider: 'vidora',
+      type: 'embed',
+      url: vidoraUrl,
+    },
+    {
+      id: 'atlantic_web',
+      label: 'Atlantic Mirror',
+      provider: 'atlantic',
+      type: 'external',
+      url: atlanticUrl,
+    },
+  ];
+}
+
 async function raceProvidersWithGrace(providerKeys, mirrors, params, graceMs = 1200, hardCapMs = 8000) {
   return new Promise((resolve) => {
     const results = [];
@@ -172,10 +247,23 @@ export async function GET(request) {
       }
     }
 
-    const selectedProviders = orderedKeys.slice(0, 6);
+    const wave1 = orderedKeys.slice(0, 6);
+    const wave2 = orderedKeys.slice(6, 12);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
-    const providerResults = await raceProvidersWithGrace(selectedProviders, mirrors, params, 2600, 9000);
+    const [providerResults, graniteSubs] = await Promise.all([
+      raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
+      fetchGraniteSubtitles(tmdbId, type, season, episode),
+    ]);
+
+    const providersChecked = [...wave1];
+    let allProviderResults = [...providerResults];
+    const hasWave1Streams = providerResults.some((r) => Array.isArray(r?.streams) && r.streams.length > 0);
+    if (!hasWave1Streams && wave2.length > 0) {
+      providersChecked.push(...wave2);
+      const wave2Results = await raceProvidersWithGrace(wave2, mirrors, params, 1800, 6500);
+      allProviderResults = [...allProviderResults, ...wave2Results];
+    }
 
     const seenStreamUrls = new Set();
     const seenSubUrls = new Set();
@@ -183,7 +271,7 @@ export async function GET(request) {
     const subtitles = [];
     let matchedTitle = null;
 
-    for (const res of providerResults) {
+    for (const res of allProviderResults) {
       if (!matchedTitle && res.matchedTitle && res.streams.length > 0) {
         matchedTitle = res.matchedTitle;
       }
@@ -203,6 +291,17 @@ export async function GET(request) {
           lang: sub.lang || 'id',
         });
       }
+    }
+
+    for (const gsub of graniteSubs) {
+      if (!gsub.url || seenSubUrls.has(gsub.url)) continue;
+      seenSubUrls.add(gsub.url);
+      subtitles.push({
+        url: signProxyUrl(gsub.url, gsub.referer || ''),
+        rawUrl: gsub.url,
+        label: gsub.label,
+        lang: gsub.lang,
+      });
     }
 
     rawStreams.sort((a, b) => streamScore(b) - streamScore(a));
@@ -239,12 +338,14 @@ export async function GET(request) {
       return rank(a) - rank(b);
     });
 
+    const backupServers = buildBackupServers(tmdbId, type, season, episode);
     const payload = {
-      ok: streams.length > 0,
+      ok: streams.length > 0 || backupServers.length > 0,
       matchedTitle: matchedTitle || title || originalTitle,
       streams,
       subtitles,
-      providersChecked: selectedProviders,
+      backupServers,
+      providersChecked,
     };
 
     if (streams.length > 0) {

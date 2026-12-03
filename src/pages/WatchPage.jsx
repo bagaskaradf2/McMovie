@@ -9,7 +9,9 @@ import {
   Sparkles,
   Star,
   Check,
-  Tv
+  Tv,
+  Server,
+  ExternalLink
 } from 'lucide-react';
 
 import { TmdbService } from '../services/tmdbService';
@@ -86,6 +88,8 @@ export default function WatchPage({
   // Pure Native Stream State (Direct MP4 + Extracted CloudX HLS)
   const [cloudXStreams, setCloudXStreams] = useState([]);
   const [cloudXSubtitles, setCloudXSubtitles] = useState([]);
+  const [backupServers, setBackupServers] = useState([]);
+  const [playerMode, setPlayerMode] = useState('native');
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState(null);
   const [extractNonce, setExtractNonce] = useState(0);
@@ -100,6 +104,7 @@ export default function WatchPage({
 
   useEffect(() => {
     setCloudxFallbackActive(false);
+    setPlayerMode('native');
     if (propSeason) setCurrentSeason(parseInt(propSeason, 10) || 1);
     if (routeInitialEpisode) {
       setCurrentEpisode(parseInt(routeInitialEpisode, 10) || 1);
@@ -435,6 +440,7 @@ export default function WatchPage({
 
         setCloudXStreams(Array.isArray(json.streams) ? json.streams : []);
         setCloudXSubtitles(Array.isArray(json.subtitles) ? json.subtitles : []);
+        setBackupServers(Array.isArray(json.backupServers) ? json.backupServers : []);
         if (!json.streams || json.streams.length === 0) {
           setExtractError(
             `Belum ditemukan file HLS/MP4 langsung untuk "${titleText}"${isSeries ? ` (S${currentSeason}:E${currentEpisode})` : ''} di mirror CloudX saat ini.`
@@ -605,6 +611,44 @@ export default function WatchPage({
     }
   }, [directStreams.length, activeStreamIndex]);
 
+  const numericTmdbId = useMemo(() => {
+    const raw = String(item?.tmdbId || parseCloudXId(item?.id || propId).cleanId || '').trim();
+    return /^\d{1,10}$/.test(raw) ? raw : '';
+  }, [item?.tmdbId, item?.id, propId]);
+
+  const vidoraBackupUrl = useMemo(() => {
+    const fromApi = backupServers.find((b) => b?.id === 'vidora_4k' || b?.provider === 'vidora')?.url;
+    if (fromApi) return fromApi;
+    if (!numericTmdbId) return '';
+    const qs = 'primaryColor=ffffff&secondaryColor=141418&iconColor=ffffff&title=false&poster=true&autoplay=true&nextbutton=false';
+    return isSeries
+      ? `https://vidora.ac/tv/${numericTmdbId}/${currentSeason}/${currentEpisode}?${qs}`
+      : `https://vidora.ac/movie/${numericTmdbId}?${qs}`;
+  }, [backupServers, numericTmdbId, isSeries, currentSeason, currentEpisode]);
+
+  const atlanticBackupUrl = useMemo(() => {
+    const fromApi = backupServers.find((b) => b?.id === 'atlantic_web' || b?.provider === 'atlantic')?.url;
+    if (fromApi) return fromApi;
+    if (!numericTmdbId) return '';
+    return isSeries
+      ? `https://atlantic.bz/tv/${numericTmdbId}`
+      : `https://atlantic.bz/movie/${numericTmdbId}`;
+  }, [backupServers, numericTmdbId, isSeries]);
+
+  // Auto-fallback to Vidora 4K Backup only when native CloudX extraction yields 0 streams
+  useEffect(() => {
+    if (
+      metadataReady &&
+      !isExtracting &&
+      directStreams.length === 0 &&
+      vidoraBackupUrl &&
+      !item?.isDubIndo &&
+      playerMode === 'native'
+    ) {
+      setPlayerMode('vidora');
+    }
+  }, [metadataReady, isExtracting, directStreams.length, vidoraBackupUrl, item?.isDubIndo, playerMode]);
+
   const handleSeasonChange = (sNum) => {
     setCurrentSeason(sNum);
     setCurrentEpisode(1);
@@ -718,50 +762,131 @@ export default function WatchPage({
 
   return (
     <div className="min-h-screen bg-[#06070a] text-white selection:bg-white selection:text-black">
-      {/* Full-Viewport Cinema Player (100dvh, zero external clutter) */}
+      {/* Full-Viewport Cinema Player (100dvh Native Player + Vidora 4K Backup) */}
       <div className="w-full h-[64vh] sm:h-[82vh] lg:h-[100dvh] bg-black relative">
-        <CinemaPlayer
-          streams={directStreams}
-          activeStreamIndex={activeStreamIndex}
-          onSelectStream={(idx) => setActiveStreamIndex(idx)}
-          subtitles={cloudXSubtitles}
-          skipSegments={skipSegments}
-          isExtracting={isExtracting}
-          extractError={extractError}
-          onRetryExtract={() => setExtractNonce((n) => n + 1)}
-          onFallbackExtract={() => setCloudxFallbackActive(true)}
-          onBackToDetail={() =>
-            navigate(`/${isSeries ? 'tv' : 'movie'}/${item.tmdbId || propId}`, { state: { item } })
-          }
-          title={title}
-          titleLogoUrl={titleLogoUrl}
-          year={year}
-          rating={rating}
-          runtime={runtime}
-          synopsis={cleanSynopsis(item.overview || item.description)}
-          posterUrl={posterBackdrop}
-          isSeries={isSeries}
-          currentSeason={currentSeason}
-          currentEpisode={currentEpisode}
-          episodesList={episodesList}
-          validSeasons={validSeasons}
-          onSeasonChange={handleSeasonChange}
-          onEpisodeChange={handleEpisodeChange}
-          onPrevEpisode={handlePrevEpisode}
-          onNextEpisode={handleNextEpisode}
-          hasPrevEpisode={currentEpisode > 1}
-          hasNextEpisode={currentEpisode < (episodesList.length || 24)}
-          parts={currentEpisode === 1 && item?.parts ? item.parts : []}
-          selectedPart={selectedPart}
-          onSelectPart={(pNum) => setSelectedPart(pNum)}
-          onBack={() => navigate(-1)}
-          onShare={handleShare}
-          isDubAudio={isPlayingDub}
-        />
+        {playerMode === 'vidora' && vidoraBackupUrl ? (
+          <div className="w-full h-full relative bg-black">
+            <div className="absolute top-0 left-0 right-0 z-20 px-4 sm:px-7 py-3 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between gap-3 pointer-events-none">
+              <div className="flex items-center gap-3 min-w-0 pointer-events-auto">
+                <button
+                  onClick={() => navigate(-1)}
+                  className="w-9 h-9 rounded-full bg-black/50 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center transition-all"
+                  title="Kembali"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+                    {title}
+                    {isSeries ? ` • S${currentSeason}:E${currentEpisode}` : ''}
+                  </h2>
+                  <p className="text-[11px] text-zinc-300 font-medium">Vidora 4K (Backup)</p>
+                </div>
+              </div>
+              {directStreams.length > 0 && (
+                <button
+                  onClick={() => setPlayerMode('native')}
+                  className="pointer-events-auto px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs font-bold transition-all"
+                >
+                  Kembali ke Native
+                </button>
+              )}
+            </div>
+            <iframe
+              key={vidoraBackupUrl}
+              src={vidoraBackupUrl}
+              title={`${title} Vidora 4K`}
+              className="w-full h-full border-0"
+              allowFullScreen
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              referrerPolicy="origin"
+            />
+          </div>
+        ) : (
+          <CinemaPlayer
+            streams={directStreams}
+            activeStreamIndex={activeStreamIndex}
+            onSelectStream={(idx) => setActiveStreamIndex(idx)}
+            subtitles={cloudXSubtitles}
+            skipSegments={skipSegments}
+            isExtracting={isExtracting}
+            extractError={extractError}
+            onRetryExtract={() => setExtractNonce((n) => n + 1)}
+            onFallbackExtract={() => setCloudxFallbackActive(true)}
+            onBackToDetail={() =>
+              navigate(`/${isSeries ? 'tv' : 'movie'}/${item.tmdbId || propId}`, { state: { item } })
+            }
+            title={title}
+            titleLogoUrl={titleLogoUrl}
+            year={year}
+            rating={rating}
+            runtime={runtime}
+            synopsis={cleanSynopsis(item.overview || item.description)}
+            posterUrl={posterBackdrop}
+            isSeries={isSeries}
+            currentSeason={currentSeason}
+            currentEpisode={currentEpisode}
+            episodesList={episodesList}
+            validSeasons={validSeasons}
+            onSeasonChange={handleSeasonChange}
+            onEpisodeChange={handleEpisodeChange}
+            onPrevEpisode={handlePrevEpisode}
+            onNextEpisode={handleNextEpisode}
+            hasPrevEpisode={currentEpisode > 1}
+            hasNextEpisode={currentEpisode < (episodesList.length || 24)}
+            parts={currentEpisode === 1 && item?.parts ? item.parts : []}
+            selectedPart={selectedPart}
+            onSelectPart={(pNum) => setSelectedPart(pNum)}
+            onBack={() => navigate(-1)}
+            onShare={handleShare}
+            isDubAudio={isPlayingDub}
+          />
+        )}
       </div>
 
-      {/* Metadata, Cast, Episode List & Similar Recommendations below full-bleed player */}
+      {/* Metadata, Server Backup Switcher, Cast, Episode List & Similar Recommendations */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12">
+        {(vidoraBackupUrl || atlanticBackupUrl) && (
+          <div className="flex flex-wrap items-center gap-2 mb-6 pb-5 border-b border-white/[0.08]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 mr-1">
+              <Server className="w-3.5 h-3.5" />
+              Mode Pemutar:
+            </span>
+            <button
+              onClick={() => setPlayerMode('native')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${
+                playerMode === 'native'
+                  ? 'bg-white text-black shadow-sm'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/10'
+              }`}
+            >
+              Server Native ({directStreams.length})
+            </button>
+            {vidoraBackupUrl && (
+              <button
+                onClick={() => setPlayerMode('vidora')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${
+                  playerMode === 'vidora'
+                    ? 'bg-white text-black shadow-sm'
+                    : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/10'
+                }`}
+              >
+                Vidora 4K (Backup)
+              </button>
+            )}
+            {atlanticBackupUrl && (
+              <a
+                href={atlanticBackupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-white/10 text-xs font-semibold transition-all"
+              >
+                <span>Buka di Atlantic</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex flex-wrap items-center gap-2">
             {isPlayingDub ? (

@@ -32,6 +32,10 @@ export const PROVIDER_PRIORITY = [
   'pusatfilm',
   'filmkita',
   'pusatmovie',
+  'dutamovie',
+  'kawanfilm',
+  'nomat',
+  'sarangfilm',
 ];
 
 const ADULT_TITLE_REGEX =
@@ -48,6 +52,10 @@ export const PROVIDER_LABELS = {
   pusatmovie: 'PusatMovie',
   pusatfilm: 'PusatFilm',
   filmkita: 'LK21 / FilmKita',
+  dutamovie: 'DutaMovie',
+  kawanfilm: 'KawanFilm',
+  nomat: 'Nomat',
+  sarangfilm: 'SarangFilm',
 };
 
 const BLOCKED_EMBED_HOSTS = [
