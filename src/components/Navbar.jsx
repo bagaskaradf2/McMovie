@@ -140,11 +140,11 @@ export default function Navbar({
         <div className="flex items-center gap-1 pr-0.5 flex-none">
           <button
             onClick={() => navigate('/download')}
-            className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 transition-all text-xs font-bold"
+            className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.08] text-zinc-300 hover:text-white transition-all flex items-center justify-center"
             title="Unduh Aplikasi Android"
+            aria-label="Unduh Aplikasi Android"
           >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Download App</span>
+            <Smartphone className="w-4 h-4" />
           </button>
 
           <button
@@ -198,7 +198,7 @@ export default function Navbar({
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => navigate('/download')}
-            className="w-8 h-8 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center transition-colors"
+            className="w-8 h-8 rounded-full bg-white/[0.08] text-zinc-200 hover:text-white flex items-center justify-center transition-colors"
             title="Unduh Aplikasi Android"
             aria-label="Unduh Aplikasi Android"
           >
