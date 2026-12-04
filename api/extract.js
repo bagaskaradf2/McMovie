@@ -4,6 +4,7 @@
  * Enforces Origin-restricted CORS, per-IP rate limiting, strict query sanitization,
  * and signs every generated /api/hls-proxy URL with HMAC-SHA256.
  */
+import crypto from 'node:crypto';
 import { getCloudXMirrors, PROVIDER_PRIORITY, extractFromProvider } from './_cloudxCore.js';
 import {
   evaluateCors,
@@ -36,7 +37,29 @@ function setCachedExtraction(key, payload) {
   extractCache.set(key, { payload, expiresAt: Date.now() + EXTRACT_CACHE_TTL_MS });
 }
 
+const VIDROCK_GCM_KEY = Buffer.from(
+  '7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f',
+  'hex'
+);
+
+function decryptVidrockToken(rawB64Url) {
+  let b64 = String(rawB64Url || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length < 28) throw new Error('Ciphertext too short');
+  const iv = buf.subarray(0, 12);
+  const tag = buf.subarray(buf.length - 16);
+  const ct = buf.subarray(12, buf.length - 16);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', VIDROCK_GCM_KEY, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+}
+
 function streamScore(s) {
+  if (s.provider === 'vidrock') {
+    if (s.isRegionalDub) return 85;
+    return s.priorityScore || 135;
+  }
   if (s.provider === 'vixsrc') return 125;
   let score = s.type === 'hls' ? 100 : 10;
   if (/\/hls2\/|acek-cdn|dramiyos-cdn|premilkyway|radiantgroveproduction/i.test(s.url)) {
@@ -151,11 +174,110 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
           host: 'vixsrc',
           url: masterUrl.toString(),
           referer: embedUrl,
+          origin: 'https://vixsrc.to',
           embedUrl: '',
           type: 'hls',
           forceProxy: true,
         },
       ],
+      subtitles: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function extractFromVidrock(tmdbId, type, season, episode) {
+  if (!tmdbId) return null;
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+  try {
+    const endpoint =
+      type === 'tv'
+        ? `https://vidrock.net/api/tv/${tmdbId}/${season}/${episode}`
+        : `https://vidrock.net/api/movie/${tmdbId}`;
+    const res = await fetch(endpoint, {
+      headers: {
+        'User-Agent': userAgent,
+        Referer: 'https://vidrock.net/',
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json || typeof json !== 'object') return null;
+
+    const candidates = [];
+    const srvRank = { Astra: 138, Nova: 136, Lyra: 134, Elara: 130, Vega: 128 };
+    for (const [srv, entry] of Object.entries(json)) {
+      if (!entry || typeof entry !== 'object' || !entry.url) continue;
+      let decodedUrl = '';
+      try {
+        decodedUrl = decryptVidrockToken(entry.url);
+      } catch {
+        continue;
+      }
+      if (!decodedUrl.startsWith('http') || /cdn2\.ngcloud\.app/i.test(decodedUrl)) continue;
+      const lang = String(entry.language || 'Original').trim();
+      const isRegionalDub = /\b(hindi|tamil|telugu|malayalam|kannada|bengali|punjabi|marathi)\b/i.test(lang);
+      candidates.push({
+        srv,
+        url: decodedUrl,
+        type: entry.type === 'mp4' && !decodedUrl.includes('.m3u8') ? 'mp4' : 'hls',
+        lang,
+        isRegionalDub,
+        priorityScore: srvRank[srv] || 124,
+      });
+    }
+
+    candidates.sort((a, b) => {
+      if (a.isRegionalDub !== b.isRegionalDub) return a.isRegionalDub ? 1 : -1;
+      return b.priorityScore - a.priorityScore;
+    });
+
+    const verified = await Promise.all(
+      candidates.slice(0, 6).map(async (c) => {
+        try {
+          const r = await fetch(c.url, {
+            method: c.type === 'mp4' ? 'HEAD' : 'GET',
+            headers: {
+              'User-Agent': userAgent,
+              Referer: 'https://vidrock.net/',
+              Origin: 'https://vidrock.net',
+            },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!r.ok) return null;
+          if (c.type === 'hls') {
+            const body = await r.text();
+            if (!body.trimStart().startsWith('#EXTM3U')) return null;
+          }
+          return {
+            provider: 'vidrock',
+            providerLabel: `Global ${c.srv} (${c.lang})`,
+            host: `vidrock_${c.srv.toLowerCase()}`,
+            url: c.url,
+            referer: 'https://vidrock.net/',
+            origin: 'https://vidrock.net',
+            embedUrl: '',
+            type: c.type,
+            isRegionalDub: c.isRegionalDub,
+            priorityScore: c.priorityScore,
+            forceProxy: Boolean(/planetaryodyssey|ngcloud/i.test(c.url)),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const working = verified.filter(Boolean);
+    if (working.length === 0) return null;
+    return {
+      provider: 'vidrock',
+      providerLabel: 'Global HD',
+      matchedTitle: null,
+      streams: working,
       subtitles: [],
     };
   } catch {
@@ -293,17 +415,23 @@ export async function GET(request) {
     const wave2 = orderedKeys.slice(6, 16);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
-    const [providerResults, graniteSubs, vixsrcResult] = await Promise.all([
+    const [providerResults, graniteSubs, vixsrcResult, vidrockResult] = await Promise.all([
       raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
       fetchGraniteSubtitles(tmdbId, type, season, episode),
       extractFromVixSrc(tmdbId, type, season, episode),
+      extractFromVidrock(tmdbId, type, season, episode),
     ]);
 
-    const providersChecked = [...wave1, ...(tmdbId ? ['vixsrc'] : [])];
-    let allProviderResults = [...providerResults, ...(vixsrcResult ? [vixsrcResult] : [])];
+    const providersChecked = [...wave1, ...(tmdbId ? ['vixsrc', 'vidrock'] : [])];
+    let allProviderResults = [
+      ...providerResults,
+      ...(vixsrcResult ? [vixsrcResult] : []),
+      ...(vidrockResult ? [vidrockResult] : []),
+    ];
     const hasWave1Streams = providerResults.some((r) => Array.isArray(r?.streams) && r.streams.length > 0);
-    const hasVixSrcStreams = Boolean(vixsrcResult?.streams?.length > 0);
-    if (!hasWave1Streams && !hasVixSrcStreams && wave2.length > 0) {
+    const hasGlobalStreams =
+      Boolean(vixsrcResult?.streams?.length > 0) || Boolean(vidrockResult?.streams?.length > 0);
+    if (!hasWave1Streams && !hasGlobalStreams && wave2.length > 0) {
       providersChecked.push(...wave2);
       const wave2Results = await raceProvidersWithGrace(wave2, mirrors, params, 1800, 6500);
       allProviderResults = [...allProviderResults, ...wave2Results];
@@ -363,7 +491,7 @@ export async function GET(request) {
       const num = (providerMirrorCount[s.provider] || 0) + 1;
       providerMirrorCount[s.provider] = num;
 
-      const signedProxy = signProxyUrl(s.url, s.referer || '', s.embedUrl || '');
+      const signedProxy = signProxyUrl(s.url, s.referer || '', s.embedUrl || '', s.origin || '');
 
       streams.push({
         id: `${s.provider}_${s.host}_${streams.length}`,

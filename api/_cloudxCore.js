@@ -128,6 +128,9 @@ const KNOWN_DIRECT_VIDEO_HOSTS = [
   'hlswish',
   'hglink',
   'hgcloud',
+  'iplayerhls',
+  'peytonepre',
+  'obeywish',
 ];
 
 const STREAMHG_LEGACY_HOSTS = [
@@ -662,7 +665,11 @@ export function scoreTitleMatch(candidateTitle, candidateUrl, targetTitles, targ
 
   if (targetType === 'tv') {
     const sNum = parseInt(targetSeason, 10) || 1;
-    const candSeasonMatch = `${candidateTitle} ${candidateUrl}`.match(/\b(?:season|s)\s*-?\s*0*(\d{1,2})\b/i);
+    const strippedCandTitle = (candidateTitle || '').replace(/\(\s*\d{4}(?:\s*[-–]\s*\d{4})?\s*\)/g, ' ').trim();
+    const targetEndsWithDigit = normalizedTargets.some((t) => /\b\d+$/.test(t));
+    const candSeasonMatch =
+      `${candidateTitle} ${candidateUrl}`.match(/\b(?:season|s)\s*-?\s*0*(\d{1,2})\b/i) ||
+      (!targetEndsWithDigit ? strippedCandTitle.match(/\s0*(\d{1,2})$/) : null);
     if (candSeasonMatch) {
       const candSeason = parseInt(candSeasonMatch[1], 10);
       if (candSeason !== sNum) {
@@ -671,6 +678,16 @@ export function scoreTitleMatch(candidateTitle, candidateUrl, targetTitles, targ
       bestScore += 15;
     } else if (sNum === 1) {
       bestScore += 10;
+    }
+
+    if (tgtYearNum && candYears.length > 0) {
+      const minY = Math.min(...candYears);
+      const maxY = Math.max(...candYears);
+      if (tgtYearNum === minY) {
+        bestScore += 15;
+      } else if (tgtYearNum >= minY - 1 && tgtYearNum <= maxY + 1) {
+        bestScore += 8;
+      }
     }
 
     if (targetEpisode != null) {
@@ -912,7 +929,7 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
   const searchQueries = [...new Set(queryPool.filter(Boolean))];
 
   const candidateMap = new Map();
-  const maxQueries = 4;
+  const maxQueries = type === 'tv' ? 5 : 4;
   for (const q of searchQueries.slice(0, maxQueries)) {
     try {
       const searchUrl = `${baseUrl}/?s=${encodeURIComponent(q)}&post_type[]=post&post_type[]=tv`;
@@ -930,7 +947,7 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
         }
       }
       const bestSoFar = Array.from(candidateMap.values()).sort((a, b) => b.score - a.score)[0];
-      const earlyThreshold = type === 'tv' ? 112 : 95;
+      const earlyThreshold = type === 'tv' ? 118 : 95;
       if (bestSoFar && bestSoFar.score >= earlyThreshold) break;
     } catch {
       // Provider timed out or unreachable
@@ -939,7 +956,7 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
 
   const topCandidates = Array.from(candidateMap.values())
     .sort((a, b) => b.score - a.score)
-    .slice(0, 2);
+    .slice(0, 3);
 
   if (topCandidates.length === 0) {
     return { provider: providerKey, matchedTitle: null, streams: [], subtitles: [] };

@@ -136,7 +136,7 @@ function applyContainerToken(targetUrlObj, tokenInfo, preferStreamFallback = fal
   }
 }
 
-function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb) {
+function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb, origin = '') {
   const lines = manifestText.split(/\r?\n/);
   const hasItaDefault = lines.some(
     (l) => /#EXT-X-MEDIA:/i.test(l) && /TYPE=AUDIO/i.test(l) && /LANGUAGE="ita"/i.test(l) && /DEFAULT=YES/i.test(l)
@@ -167,7 +167,7 @@ function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb) {
         return updatedLine.replace(/URI="([^"]+)"/gi, (_, uriVal) => {
           try {
             const abs = new URL(uriVal, baseUrl).href;
-            return `URI="${signProxyUrl(abs, ref, emb)}"`;
+            return `URI="${signProxyUrl(abs, ref, emb, origin)}"`;
           } catch {
             return `URI="${uriVal}"`;
           }
@@ -176,7 +176,7 @@ function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb) {
 
       try {
         const abs = new URL(line, baseUrl).href;
-        return signProxyUrl(abs, ref, emb);
+        return signProxyUrl(abs, ref, emb, origin);
       } catch {
         return rawLine;
       }
@@ -401,7 +401,7 @@ export async function GET(request) {
     if (isM3u8Header) {
       const manifestText = await readTextBounded(upstream, 5 * 1024 * 1024);
       if (manifestText.trimStart().startsWith('#EXTM3U')) {
-        const rewritten = rewriteM3u8Manifest(manifestText, finalUrl, safeRef, embParam);
+        const rewritten = rewriteM3u8Manifest(manifestText, finalUrl, safeRef, embParam, safeOrigin);
         return new Response(rewritten, {
           status: 200,
           headers: {

@@ -18,6 +18,7 @@ import { MovieBoxService } from '../services/movieBoxService';
 import { CloudXService } from '../services/cloudXService';
 import { StorageService } from '../services/storageService';
 import { SkipSegmentsService } from '../services/skipSegmentsService';
+import { fetchVidrockClientStreams } from '../services/vidrockClientService';
 import CinemaPlayer from '../components/CinemaPlayer';
 import MovieCard from '../components/MovieCard';
 
@@ -414,6 +415,7 @@ export default function WatchPage({
       const yearText = relDate ? relDate.slice(0, 4) : (item.year || '');
       const { providerHint, cleanId } = parseCloudXId(item.id || propId);
 
+      const resolvedTmdbId = String(item.tmdbId || cleanId || '');
       const qs = new URLSearchParams({
         title: titleText,
         originalTitle: origText,
@@ -421,28 +423,63 @@ export default function WatchPage({
         type: isSeries ? 'tv' : 'movie',
         season: String(currentSeason),
         episode: String(currentEpisode),
-        tmdbId: String(item.tmdbId || cleanId || ''),
+        tmdbId: resolvedTmdbId,
       });
       const hint = item.provider || providerHint;
       if (hint) qs.set('provider', hint);
       if (extractNonce > 0) qs.set('refresh', '1');
 
-      try {
-        const res = await fetch(`/api/extract?${qs.toString()}`, { signal: controller.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const json = await res.json();
-        if (cancelled) return;
+      const clientBackupPromise =
+        /^\d{1,10}$/.test(resolvedTmdbId) && !item?.isDubIndo
+          ? fetchVidrockClientStreams(
+              resolvedTmdbId,
+              isSeries ? 'tv' : 'movie',
+              currentSeason,
+              currentEpisode,
+              controller.signal
+            )
+          : Promise.resolve([]);
 
-        setCloudXStreams(Array.isArray(json.streams) ? json.streams : []);
-        setCloudXSubtitles(Array.isArray(json.subtitles) ? json.subtitles : []);
-        if (!json.streams || json.streams.length === 0) {
+      try {
+        let serverStreams = [];
+        let serverSubs = [];
+        try {
+          const res = await fetch(`/api/extract?${qs.toString()}`, { signal: controller.signal });
+          if (res.ok) {
+            const json = await res.json();
+            serverStreams = Array.isArray(json.streams) ? json.streams : [];
+            serverSubs = Array.isArray(json.subtitles) ? json.subtitles : [];
+          }
+        } catch (apiErr) {
+          if (apiErr.name === 'AbortError') throw apiErr;
+        }
+
+        if (cancelled) return;
+        setCloudXSubtitles(serverSubs);
+
+        let finalStreams = [...serverStreams];
+        const hasServerGlobal = serverStreams.some(
+          (s) => s.provider === 'vidrock' || s.provider === 'vixsrc'
+        );
+        if (finalStreams.length === 0 || !hasServerGlobal) {
+          const clientStreams = await clientBackupPromise;
+          if (cancelled) return;
+          for (const cs of clientStreams) {
+            if (!finalStreams.some((s) => s.host === cs.host || s.url === cs.url)) {
+              finalStreams.push(cs);
+            }
+          }
+        }
+
+        setCloudXStreams(finalStreams);
+        if (finalStreams.length === 0) {
           setExtractError(
-            `Belum ditemukan file HLS/MP4 langsung untuk "${titleText}"${isSeries ? ` (S${currentSeason}:E${currentEpisode})` : ''} di mirror CloudX saat ini.`
+            `Belum ditemukan file HLS/MP4 langsung untuk "${titleText}"${isSeries ? ` (S${currentSeason}:E${currentEpisode})` : ''} di server saat ini.`
           );
         }
       } catch (err) {
         if (!cancelled && err.name !== 'AbortError') {
-          setExtractError(`Gagal menghubungi ekstraktor stream CloudX (${err.message}).`);
+          setExtractError(`Gagal menghubungi ekstraktor stream (${err.message}).`);
         }
       } finally {
         if (!cancelled) setIsExtracting(false);
