@@ -37,6 +37,7 @@ function setCachedExtraction(key, payload) {
 }
 
 function streamScore(s) {
+  if (s.provider === 'vixsrc') return 125;
   let score = s.type === 'hls' ? 100 : 10;
   if (/\/hls2\/|acek-cdn|dramiyos-cdn|premilkyway|radiantgroveproduction/i.test(s.url)) {
     score += 50;
@@ -89,6 +90,87 @@ async function fetchGraniteSubtitles(tmdbId, type, season, episode) {
     return out;
   } catch {
     return [];
+  }
+}
+
+async function extractFromVixSrc(tmdbId, type, season, episode) {
+  if (!tmdbId) return null;
+  const userAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+  try {
+    const apiUrl =
+      type === 'tv'
+        ? `https://vixsrc.to/api/tv/${tmdbId}/${season}/${episode}?lang=en`
+        : `https://vixsrc.to/api/movie/${tmdbId}?lang=en`;
+    const res = await fetch(apiUrl, {
+      headers: {
+        'User-Agent': userAgent,
+        Referer: 'https://vixsrc.to/',
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.src || typeof data.src !== 'string') return null;
+
+    const embedUrl = data.src.startsWith('http') ? data.src : `https://vixsrc.to${data.src}`;
+    const embedRes = await fetch(embedUrl, {
+      headers: {
+        'User-Agent': userAgent,
+        Referer: 'https://vixsrc.to/',
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!embedRes.ok) return null;
+
+    const html = await embedRes.text();
+    const idx = html.indexOf('window.masterPlaylist');
+    if (idx === -1) return null;
+
+    const blk = html.slice(idx, idx + 700);
+    const urlMatch = blk.match(/url:\s*['"]([^'"]+)['"]/);
+    const tokenMatch = blk.match(/['"]token['"]:\s*['"]([^'"]+)['"]/);
+    const expiresMatch = blk.match(/['"]expires['"]:\s*['"]([^'"]+)['"]/);
+    if (!urlMatch || !tokenMatch || !expiresMatch) return null;
+
+    const masterUrl = new URL(urlMatch[1]);
+    masterUrl.searchParams.set('token', tokenMatch[1]);
+    masterUrl.searchParams.set('expires', expiresMatch[1]);
+    if (/window\.canPlayFHD\s*=\s*true/i.test(blk)) {
+      masterUrl.searchParams.set('h', '1');
+    }
+
+    const verifyRes = await fetch(masterUrl.toString(), {
+      headers: {
+        'User-Agent': userAgent,
+        Referer: embedUrl,
+      },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!verifyRes.ok) return null;
+    const playlistText = await verifyRes.text();
+    if (!playlistText.trimStart().startsWith('#EXTM3U')) return null;
+
+    return {
+      provider: 'vixsrc',
+      providerLabel: 'Global HD',
+      matchedTitle: null,
+      streams: [
+        {
+          provider: 'vixsrc',
+          providerLabel: 'Global HD',
+          host: 'vixsrc',
+          url: masterUrl.toString(),
+          referer: embedUrl,
+          embedUrl: '',
+          type: 'hls',
+          forceProxy: true,
+        },
+      ],
+      subtitles: [],
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -222,15 +304,17 @@ export async function GET(request) {
     const wave2 = orderedKeys.slice(6, 16);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
-    const [providerResults, graniteSubs] = await Promise.all([
+    const [providerResults, graniteSubs, vixsrcResult] = await Promise.all([
       raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
       fetchGraniteSubtitles(tmdbId, type, season, episode),
+      extractFromVixSrc(tmdbId, type, season, episode),
     ]);
 
-    const providersChecked = [...wave1];
-    let allProviderResults = [...providerResults];
+    const providersChecked = [...wave1, ...(tmdbId ? ['vixsrc'] : [])];
+    let allProviderResults = [...providerResults, ...(vixsrcResult ? [vixsrcResult] : [])];
     const hasWave1Streams = providerResults.some((r) => Array.isArray(r?.streams) && r.streams.length > 0);
-    if (!hasWave1Streams && wave2.length > 0) {
+    const hasVixSrcStreams = Boolean(vixsrcResult?.streams?.length > 0);
+    if (!hasWave1Streams && !hasVixSrcStreams && wave2.length > 0) {
       providersChecked.push(...wave2);
       const wave2Results = await raceProvidersWithGrace(wave2, mirrors, params, 1800, 6500);
       allProviderResults = [...allProviderResults, ...wave2Results];
@@ -290,13 +374,15 @@ export async function GET(request) {
       const num = (providerMirrorCount[s.provider] || 0) + 1;
       providerMirrorCount[s.provider] = num;
 
+      const signedProxy = signProxyUrl(s.url, s.referer || '', s.embedUrl || '');
+
       streams.push({
         id: `${s.provider}_${s.host}_${streams.length}`,
         label: `${pLabel} HD ${num}`,
-        url: s.url,
-        proxyUrl: signProxyUrl(s.url, s.referer || '', s.embedUrl || ''),
+        url: s.forceProxy ? signedProxy : s.url,
+        proxyUrl: signedProxy,
         embedUrl: s.embedUrl || '',
-        preferProxy: /tnmr\.org|\/stream\//i.test(s.url),
+        preferProxy: Boolean(s.forceProxy) || /tnmr\.org|\/stream\//i.test(s.url),
         type: s.type || 'hls',
         provider: s.provider,
         providerLabel: pLabel,

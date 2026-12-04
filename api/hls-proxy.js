@@ -138,13 +138,33 @@ function applyContainerToken(targetUrlObj, tokenInfo, preferStreamFallback = fal
 
 function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb) {
   const lines = manifestText.split(/\r?\n/);
+  const hasItaDefault = lines.some(
+    (l) => /#EXT-X-MEDIA:/i.test(l) && /TYPE=AUDIO/i.test(l) && /LANGUAGE="ita"/i.test(l) && /DEFAULT=YES/i.test(l)
+  );
+  const hasEngAudio = lines.some(
+    (l) => /#EXT-X-MEDIA:/i.test(l) && /TYPE=AUDIO/i.test(l) && /LANGUAGE="eng"/i.test(l)
+  );
+  const preferEnglishAudio = hasItaDefault && hasEngAudio;
+
   return lines
     .map((rawLine) => {
       const line = rawLine.trim();
       if (!line) return rawLine;
 
       if (line.startsWith('#')) {
-        return rawLine.replace(/URI="([^"]+)"/gi, (_, uriVal) => {
+        let updatedLine = rawLine;
+        if (preferEnglishAudio && /#EXT-X-MEDIA:/i.test(updatedLine) && /TYPE=AUDIO/i.test(updatedLine)) {
+          if (/LANGUAGE="ita"/i.test(updatedLine)) {
+            updatedLine = updatedLine
+              .replace(/\bDEFAULT=YES\b/gi, 'DEFAULT=NO')
+              .replace(/\bAUTOSELECT=YES\b/gi, 'AUTOSELECT=NO');
+          } else if (/LANGUAGE="eng"/i.test(updatedLine)) {
+            updatedLine = updatedLine
+              .replace(/\bDEFAULT=NO\b/gi, 'DEFAULT=YES')
+              .replace(/\bAUTOSELECT=NO\b/gi, 'AUTOSELECT=YES');
+          }
+        }
+        return updatedLine.replace(/URI="([^"]+)"/gi, (_, uriVal) => {
           try {
             const abs = new URL(uriVal, baseUrl).href;
             return `URI="${signProxyUrl(abs, ref, emb)}"`;
@@ -251,7 +271,9 @@ export async function GET(request) {
       Accept: '*/*',
     };
 
-    const looksLikePlaylist = /\.m3u8(\?|$)/i.test(parsedTarget.pathname + parsedTarget.search);
+    const looksLikePlaylist =
+      /\.m3u8(\?|$)/i.test(parsedTarget.pathname + parsedTarget.search) ||
+      /\/playlist\/\d+/i.test(parsedTarget.pathname);
     if (looksLikePlaylist) {
       upstreamHeaders['Accept-Encoding'] = 'identity';
     }
@@ -339,9 +361,14 @@ export async function GET(request) {
 
     const finalUrl = upstream.url || activeTarget.href;
     const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+    const isDisguisedHlsSegment =
+      contentType.includes('text/html') &&
+      /\/hls\/.+\.html(\?|$)/i.test(finalUrl) &&
+      parsedTarget.searchParams.has('token') &&
+      parsedTarget.searchParams.has('expires');
 
     // Never proxy active web documents, SVGs, or scripts back to the browser
-    if (DANGEROUS_CONTENT_TYPE_REGEX.test(contentType)) {
+    if (!isDisguisedHlsSegment && DANGEROUS_CONTENT_TYPE_REGEX.test(contentType)) {
       if (upstream.body) upstream.body.cancel().catch(() => {});
       return Response.json({ error: 'Unsupported media type' }, { status: 415, headers: baseSecHeaders });
     }
@@ -394,11 +421,15 @@ export async function GET(request) {
     });
 
     for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      if (isDisguisedHlsSegment && h === 'content-type') continue;
       const val = upstream.headers.get(h);
       if (val) outHeaders.set(h, val);
     }
 
-    if (!outHeaders.has('content-type')) {
+    if (isDisguisedHlsSegment) {
+      outHeaders.set('content-type', 'video/mp2t');
+      outHeaders.set('x-content-type-options', 'nosniff');
+    } else if (!outHeaders.has('content-type')) {
       outHeaders.set('content-type', 'video/mp2t');
     }
 
