@@ -46,6 +46,73 @@ const ACCENT_SWATCHES = [
 
 const SUB_COLOR_SWATCHES = ['#ffffff', '#facc15', '#4ade80', '#38bdf8'];
 
+const SUB_FONT_OPTIONS = [
+  { id: 'poppins', label: 'Poppins', css: "'Poppins', sans-serif" },
+  { id: 'sans', label: 'Klasik', css: 'system-ui, -apple-system, sans-serif' },
+  { id: 'serif', label: 'Serif', css: "Georgia, 'Times New Roman', serif" },
+  { id: 'mono', label: 'Mono', css: "'Courier New', monospace" },
+];
+
+function parseSubtitleTimestamp(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .replace(',', '.');
+  const m = clean.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/);
+  if (!m) return null;
+  const h = m[1] ? parseInt(m[1], 10) : 0;
+  const min = parseInt(m[2], 10);
+  const sec = parseInt(m[3], 10);
+  const ms = m[4] ? parseInt(m[4].padEnd(3, '0'), 10) : 0;
+  return h * 3600 + min * 60 + sec + ms / 1000;
+}
+
+function cleanCueHtmlText(raw) {
+  return String(raw || '')
+    .replace(/\{\\[^}]*\}/g, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .trim();
+}
+
+function parseSubtitleCues(rawText) {
+  const normalized = convertSrtToVttClient(rawText);
+  const lines = normalized.split(/\r?\n/);
+  const cues = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (line.includes('-->')) {
+      const arrowIdx = line.indexOf('-->');
+      const start = parseSubtitleTimestamp(line.slice(0, arrowIdx));
+      const endToken = line
+        .slice(arrowIdx + 3)
+        .trim()
+        .split(/\s+/)[0];
+      const end = parseSubtitleTimestamp(endToken);
+      i += 1;
+      const buf = [];
+      while (i < lines.length && lines[i].trim() !== '') {
+        buf.push(lines[i]);
+        i += 1;
+      }
+      if (start !== null && end !== null && end > start) {
+        const cleaned = cleanCueHtmlText(buf.join('\n'));
+        if (cleaned) cues.push({ start, end, text: cleaned });
+      }
+    } else {
+      i += 1;
+    }
+  }
+  return cues;
+}
+
 function convertSrtToVttClient(text) {
   const clean = String(text || '')
     .replace(/^\uFEFF/, '')
@@ -187,6 +254,8 @@ export default function CinemaPlayer({
   const audioCtxRef = useRef(null);
   const gainNodeRef = useRef(null);
   const uploadedBlobUrlsRef = useRef([]);
+  const subDragRef = useRef(null);
+  const userDisabledSubRef = useRef(false);
 
   const [prefs, setPrefs] = useState(() => StorageService.getPlayerPrefs());
   const [isPlaying, setIsPlaying] = useState(true);
@@ -210,6 +279,8 @@ export default function CinemaPlayer({
   const [activeLevel, setActiveLevel] = useState(-1); // -1 = Auto
   const [uploadedSubs, setUploadedSubs] = useState([]);
   const [activeSubIndex, setActiveSubIndex] = useState(() => (subtitles.length > 0 ? 0 : -1));
+  const [activeCues, setActiveCues] = useState([]);
+  const [dragSubPos, setDragSubPos] = useState(null);
   const [hoverSeek, setHoverSeek] = useState(null); // { pct, time }
   const [dismissedSegKeys, setDismissedSegKeys] = useState(() => new Set());
 
@@ -259,23 +330,56 @@ export default function CinemaPlayer({
     };
   }, []);
 
-  // Sync activeSubIndex when extracted subtitles arrive
+  // Sync activeSubIndex when extracted subtitles arrive (prefer Indonesian track)
   useEffect(() => {
-    if (allSubtitles.length > 0 && activeSubIndex === -1) {
-      setActiveSubIndex(0);
-    } else if (allSubtitles.length === 0) {
+    if (allSubtitles.length === 0) {
       setActiveSubIndex(-1);
+      return;
     }
-  }, [allSubtitles.length]);
+    if (userDisabledSubRef.current) return;
+    const indoIdx = allSubtitles.findIndex(
+      (s) => s.lang === 'id' || /indo/i.test(String(s.label || ''))
+    );
+    if (indoIdx >= 0) {
+      setActiveSubIndex(indoIdx);
+    } else if (activeSubIndex === -1 || activeSubIndex >= allSubtitles.length) {
+      setActiveSubIndex(0);
+    }
+  }, [allSubtitles]);
 
-  // Apply text track mode changes
+  // Keep native HTML5 textTracks disabled so custom syncable/draggable overlay renders cleanly without duplication
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !video.textTracks) return;
     for (let i = 0; i < video.textTracks.length; i++) {
-      video.textTracks[i].mode = i === activeSubIndex ? 'showing' : 'disabled';
+      video.textTracks[i].mode = 'disabled';
     }
   }, [activeSubIndex, allSubtitles, activeStreamIndex]);
+
+  // Load and parse active subtitle file into timed cues for instant offset sync & positioning
+  useEffect(() => {
+    const sub = activeSubIndex >= 0 ? allSubtitles[activeSubIndex] : null;
+    if (!sub?.url) {
+      setActiveCues([]);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    fetch(sub.url, { signal: controller.signal })
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((text) => {
+        if (!cancelled) {
+          setActiveCues(text ? parseSubtitleCues(text) : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveCues([]);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeSubIndex, allSubtitles]);
 
   // Reset dismissed skip segments whenever fetched segment list changes
   useEffect(() => {
@@ -875,6 +979,69 @@ export default function CinemaPlayer({
       .filter((s) => (sourceProtoFilter === 'all' ? true : (s.type || 'hls') === sourceProtoFilter));
   }, [streams, sourceProtoFilter]);
 
+  const resolvedSubFontCss = useMemo(() => {
+    const found = SUB_FONT_OPTIONS.find((f) => f.id === prefs.subFont);
+    return found ? found.css : SUB_FONT_OPTIONS[0].css;
+  }, [prefs.subFont]);
+
+  const activeCueText = useMemo(() => {
+    if (activeSubIndex < 0 || activeCues.length === 0) return '';
+    const t = currentTime - (prefs.subOffset || 0);
+    const hits = [];
+    for (let i = 0; i < activeCues.length; i++) {
+      const c = activeCues[i];
+      if (t >= c.start && t <= c.end) {
+        hits.push(c.text);
+      } else if (c.start > t && hits.length > 0) {
+        break;
+      }
+    }
+    return hits.join('\n');
+  }, [activeSubIndex, activeCues, currentTime, prefs.subOffset]);
+
+  const handleSubPointerDown = (e) => {
+    e.stopPropagation();
+    const box = containerRef.current?.getBoundingClientRect();
+    if (!box) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    subDragRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: prefs.subPosX ?? 50,
+      startY: prefs.subPosY ?? 84,
+      width: Math.max(box.width, 1),
+      height: Math.max(box.height, 1),
+    };
+    setDragSubPos({ x: prefs.subPosX ?? 50, y: prefs.subPosY ?? 84 });
+  };
+
+  const handleSubPointerMove = (e) => {
+    if (!subDragRef.current) return;
+    e.stopPropagation();
+    const d = subDragRef.current;
+    const dxPct = ((e.clientX - d.startClientX) / d.width) * 100;
+    const dyPct = ((e.clientY - d.startClientY) / d.height) * 100;
+    setDragSubPos({
+      x: Math.min(88, Math.max(12, Math.round(d.startX + dxPct))),
+      y: Math.min(92, Math.max(8, Math.round(d.startY + dyPct))),
+    });
+  };
+
+  const handleSubPointerUp = (e) => {
+    if (!subDragRef.current) return;
+    e.stopPropagation();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    if (dragSubPos) {
+      updatePref({ subPosX: dragSubPos.x, subPosY: dragSubPos.y });
+    }
+    subDragRef.current = null;
+    setDragSubPos(null);
+  };
+
   const togglePanel = (tab) => {
     setShowEpisodesDrawer(false);
     setShowAppearanceSub(false);
@@ -932,7 +1099,7 @@ export default function CinemaPlayer({
       {/* Dynamic Scoped Subtitle Cue Style */}
       <style>{`
         .mc-player-video::cue {
-          font-family: 'Poppins', sans-serif;
+          font-family: ${resolvedSubFontCss};
           font-size: ${prefs.subSize}%;
           color: ${prefs.subColor};
           background-color: ${prefs.subBg ? 'rgba(0, 0, 0, 0.72)' : 'transparent'};
@@ -1119,6 +1286,48 @@ export default function CinemaPlayer({
               <span>Layar Terkunci</span>
             </div>
           )}
+
+          {/* Draggable & Syncable Custom Subtitle Overlay */}
+          {activeSubIndex >= 0 && (activeCueText || panelTab === 'subtitles' || dragSubPos) && (() => {
+            const rawX = dragSubPos ? dragSubPos.x : (prefs.subPosX ?? 50);
+            const rawY = dragSubPos ? dragSubPos.y : (prefs.subPosY ?? 84);
+            const effectiveY =
+              !dragSubPos && (showControls || !isPlaying) && rawY > 74 ? 74 : rawY;
+            const displayText = activeCueText || 'Seret teks ini untuk pindah posisi';
+            return (
+              <div
+                onPointerDown={isScreenLocked ? undefined : handleSubPointerDown}
+                onPointerMove={isScreenLocked ? undefined : handleSubPointerMove}
+                onPointerUp={isScreenLocked ? undefined : handleSubPointerUp}
+                onPointerCancel={isScreenLocked ? undefined : handleSubPointerUp}
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute z-25 max-w-[86%] -translate-x-1/2 -translate-y-1/2 touch-none select-none ${
+                  isScreenLocked ? 'pointer-events-none' : 'pointer-events-auto cursor-grab active:cursor-grabbing'
+                }`}
+                style={{
+                  left: `${rawX}%`,
+                  top: `${effectiveY}%`,
+                }}
+              >
+                <div
+                  className={`px-3 py-1 rounded-lg text-center whitespace-pre-line font-semibold leading-snug transition-colors ${
+                    !activeCueText && panelTab === 'subtitles'
+                      ? 'border border-dashed border-white/40 opacity-80'
+                      : ''
+                  }`}
+                  style={{
+                    fontFamily: resolvedSubFontCss,
+                    fontSize: `clamp(13px, ${(prefs.subSize / 100) * 1.45}vw, ${Math.round((prefs.subSize / 100) * 20)}px)`,
+                    color: prefs.subColor,
+                    backgroundColor: prefs.subBg ? 'rgba(0, 0, 0, 0.72)' : 'transparent',
+                    textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)',
+                  }}
+                >
+                  {displayText}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Mid-Left Padlock */}
           <button
@@ -1832,6 +2041,7 @@ export default function CinemaPlayer({
                       <span
                         className="px-2 py-0.5 rounded font-semibold text-center leading-snug transition-all"
                         style={{
+                          fontFamily: resolvedSubFontCss,
                           fontSize: `${Math.round((prefs.subSize / 100) * 13)}px`,
                           color: prefs.subColor,
                           backgroundColor: prefs.subBg ? 'rgba(0,0,0,0.75)' : 'transparent',
@@ -1844,7 +2054,10 @@ export default function CinemaPlayer({
                     {/* Track List */}
                     <div className="space-y-1">
                       <button
-                        onClick={() => setActiveSubIndex(-1)}
+                        onClick={() => {
+                          userDisabledSubRef.current = true;
+                          setActiveSubIndex(-1);
+                        }}
                         className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left ${
                           activeSubIndex === -1
                             ? 'bg-white text-black font-bold'
@@ -1858,7 +2071,10 @@ export default function CinemaPlayer({
                       {allSubtitles.map((sub, idx) => (
                         <button
                           key={sub.url || idx}
-                          onClick={() => setActiveSubIndex(idx)}
+                          onClick={() => {
+                            userDisabledSubRef.current = false;
+                            setActiveSubIndex(idx);
+                          }}
                           className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left ${
                             activeSubIndex === idx
                               ? 'bg-white text-black font-bold'
@@ -1869,6 +2085,32 @@ export default function CinemaPlayer({
                           {activeSubIndex === idx && <Check className="w-3.5 h-3.5" />}
                         </button>
                       ))}
+                    </div>
+
+                    {/* Font Family Picker */}
+                    <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Jenis Font</span>
+                        <span className="text-zinc-300 font-semibold">
+                          {SUB_FONT_OPTIONS.find((f) => f.id === prefs.subFont)?.label || 'Poppins'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {SUB_FONT_OPTIONS.map((f) => (
+                          <button
+                            key={f.id}
+                            onClick={() => updatePref({ subFont: f.id })}
+                            style={{ fontFamily: f.css }}
+                            className={`py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                              prefs.subFont === f.id
+                                ? 'bg-white text-black'
+                                : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     {/* Font Size, Swatches & Background Toggle */}
@@ -1917,6 +2159,67 @@ export default function CinemaPlayer({
                       >
                         Latar
                       </button>
+                    </div>
+
+                    {/* Timing Sync (Pas-kan ke Adegan) */}
+                    <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Sinkronisasi Waktu</span>
+                        <button
+                          onClick={() => updatePref({ subOffset: 0 })}
+                          className="text-white font-semibold tabular-nums hover:underline"
+                          title="Reset sinkronisasi"
+                        >
+                          {(prefs.subOffset || 0) > 0 ? `+${prefs.subOffset}s` : `${prefs.subOffset || 0}s`}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1">
+                        {[
+                          { label: '-0.5s', delta: -0.5 },
+                          { label: '-0.1s', delta: -0.1 },
+                          { label: 'Reset', delta: 0, reset: true },
+                          { label: '+0.1s', delta: 0.1 },
+                          { label: '+0.5s', delta: 0.5 },
+                        ].map((btn) => (
+                          <button
+                            key={btn.label}
+                            onClick={() =>
+                              updatePref({
+                                subOffset: btn.reset
+                                  ? 0
+                                  : Math.min(15, Math.max(-15, Math.round(((prefs.subOffset || 0) + btn.delta) * 10) / 10)),
+                              })
+                            }
+                            className="py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-zinc-200"
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Position Presets + Direct Drag Hint */}
+                    <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/[0.08] space-y-2">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Posisi Subtitle</span>
+                        <span className="text-zinc-500">Seret teks di layar</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[
+                          { label: 'Atas', x: 50, y: 15 },
+                          { label: 'Tengah', x: 50, y: 50 },
+                          { label: 'Bawah', x: 50, y: 84 },
+                          { label: 'Reset', x: 50, y: 84 },
+                        ].map((pos) => (
+                          <button
+                            key={pos.label}
+                            onClick={() => updatePref({ subPosX: pos.x, subPosY: pos.y })}
+                            className="py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-zinc-200"
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     {/* Upload Local VTT/SRT */}

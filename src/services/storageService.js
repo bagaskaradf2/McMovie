@@ -23,6 +23,7 @@ const VALID_ACCENT_COLORS = new Set([
 ]);
 
 const VALID_SUB_COLORS = new Set(['#ffffff', '#facc15', '#4ade80', '#38bdf8']);
+const VALID_SUB_FONTS = new Set(['poppins', 'sans', 'serif', 'mono']);
 
 const DEFAULT_PLAYER_PREFS = {
   accentColor: '#ffffff',
@@ -34,6 +35,10 @@ const DEFAULT_PLAYER_PREFS = {
   subSize: 120,
   subColor: '#ffffff',
   subBg: true,
+  subFont: 'poppins',
+  subPosX: 50,
+  subPosY: 84,
+  subOffset: 0,
   dataSaver: false,
   showSkipIntro: true,
 };
@@ -41,6 +46,9 @@ const DEFAULT_PLAYER_PREFS = {
 function sanitizePlayerPrefs(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const subSizeNum = parseInt(String(src.subSize ?? DEFAULT_PLAYER_PREFS.subSize), 10);
+  const subPosXNum = Number(src.subPosX ?? DEFAULT_PLAYER_PREFS.subPosX);
+  const subPosYNum = Number(src.subPosY ?? DEFAULT_PLAYER_PREFS.subPosY);
+  const subOffsetNum = Number(src.subOffset ?? DEFAULT_PLAYER_PREFS.subOffset);
   return {
     accentColor: VALID_ACCENT_COLORS.has(src.accentColor) ? src.accentColor : DEFAULT_PLAYER_PREFS.accentColor,
     panelStyle: src.panelStyle === 'solid' ? 'solid' : 'glass',
@@ -51,6 +59,12 @@ function sanitizePlayerPrefs(raw) {
     subSize: Number.isFinite(subSizeNum) ? Math.min(200, Math.max(75, subSizeNum)) : 120,
     subColor: VALID_SUB_COLORS.has(src.subColor) ? src.subColor : DEFAULT_PLAYER_PREFS.subColor,
     subBg: src.subBg !== undefined ? Boolean(src.subBg) : true,
+    subFont: VALID_SUB_FONTS.has(src.subFont) ? src.subFont : DEFAULT_PLAYER_PREFS.subFont,
+    subPosX: Number.isFinite(subPosXNum) ? Math.min(88, Math.max(12, Math.round(subPosXNum))) : 50,
+    subPosY: Number.isFinite(subPosYNum) ? Math.min(92, Math.max(8, Math.round(subPosYNum))) : 84,
+    subOffset: Number.isFinite(subOffsetNum)
+      ? Math.min(15, Math.max(-15, Math.round(subOffsetNum * 10) / 10))
+      : 0,
     dataSaver: Boolean(src.dataSaver),
     showSkipIntro: src.showSkipIntro !== undefined ? Boolean(src.showSkipIntro) : true,
   };

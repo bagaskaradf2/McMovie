@@ -4,6 +4,7 @@
  * Protected by HMAC-SHA256 signatures, strict IP/DNS/redirect SSRF defense, origin-restricted CORS,
  * sliding-window rate limiting, and non-document media Content-Type enforcement.
  */
+import zlib from 'node:zlib';
 import { extractDirectMediaFromHost } from './_cloudxCore.js';
 import {
   evaluateCors,
@@ -192,6 +193,60 @@ function convertSrtToVtt(srtText) {
   return clean.startsWith('WEBVTT') ? clean : `WEBVTT\n\n${clean}`;
 }
 
+function extractSubFromZipBuffer(buf) {
+  if (!buf || buf.length < 22) return null;
+  // Pass 1: Local file headers when compressed size is populated
+  let offset = 0;
+  while (offset + 30 <= buf.length) {
+    if (buf.readUInt32LE(offset) !== 0x04034b50) break;
+    const flags = buf.readUInt16LE(offset + 6);
+    const method = buf.readUInt16LE(offset + 8);
+    const compSize = buf.readUInt32LE(offset + 18);
+    const nameLen = buf.readUInt16LE(offset + 26);
+    const extraLen = buf.readUInt16LE(offset + 28);
+    if ((flags & 0x08) !== 0 || compSize === 0xffffffff) break;
+    const fileName = buf.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+    const dataStart = offset + 30 + nameLen + extraLen;
+    if (dataStart + compSize > buf.length) break;
+    const rawData = buf.subarray(dataStart, dataStart + compSize);
+    if (/\.(vtt|srt)$/i.test(fileName) && !/__MACOSX/i.test(fileName)) {
+      const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
+      if (out) return { fileName, text: out.toString('utf8') };
+    }
+    offset = dataStart + compSize;
+  }
+
+  // Pass 2: Central directory scan (handles data-descriptor ZIPs)
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) {
+    if (buf.readUInt32LE(i) !== 0x06054b50) continue;
+    let cdOff = buf.readUInt32LE(i + 16);
+    const total = buf.readUInt16LE(i + 10);
+    for (let e = 0; e < total && cdOff + 46 <= buf.length; e++) {
+      if (buf.readUInt32LE(cdOff) !== 0x02014b50) break;
+      const method = buf.readUInt16LE(cdOff + 10);
+      const compSize = buf.readUInt32LE(cdOff + 20);
+      const nameLen = buf.readUInt16LE(cdOff + 28);
+      const extraLen = buf.readUInt16LE(cdOff + 30);
+      const commentLen = buf.readUInt16LE(cdOff + 32);
+      const localOff = buf.readUInt32LE(cdOff + 42);
+      const fileName = buf.subarray(cdOff + 46, cdOff + 46 + nameLen).toString('utf8');
+      if (/\.(vtt|srt)$/i.test(fileName) && !/__MACOSX/i.test(fileName) && localOff + 30 <= buf.length) {
+        const lNameLen = buf.readUInt16LE(localOff + 26);
+        const lExtraLen = buf.readUInt16LE(localOff + 28);
+        const dataStart = localOff + 30 + lNameLen + lExtraLen;
+        if (dataStart + compSize <= buf.length) {
+          const rawData = buf.subarray(dataStart, dataStart + compSize);
+          const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
+          if (out) return { fileName, text: out.toString('utf8') };
+        }
+      }
+      cdOff += 46 + nameLen + extraLen + commentLen;
+    }
+    break;
+  }
+  return null;
+}
+
 export async function OPTIONS(request) {
   const cors = evaluateCors(request);
   if (!cors.allowed) {
@@ -373,8 +428,36 @@ export async function GET(request) {
       return Response.json({ error: 'Unsupported media type' }, { status: 415, headers: baseSecHeaders });
     }
 
+    const isZipSubtitle =
+      /\.zip(\?|$)/i.test(finalUrl) ||
+      contentType.includes('application/zip') ||
+      contentType.includes('application/x-zip');
+
+    if (isZipSubtitle) {
+      const ab = await upstream.arrayBuffer();
+      if (ab.byteLength > 2 * 1024 * 1024) {
+        return Response.json({ error: 'Subtitle archive too large' }, { status: 413, headers: baseSecHeaders });
+      }
+      const extracted = extractSubFromZipBuffer(Buffer.from(ab));
+      if (!extracted || !extracted.text.trim()) {
+        return Response.json({ error: 'No subtitle inside archive' }, { status: 404, headers: baseSecHeaders });
+      }
+      const vttBody = convertSrtToVtt(extracted.text);
+      return new Response(vttBody, {
+        status: 200,
+        headers: {
+          ...baseSecHeaders,
+          'Content-Type': 'text/vtt; charset=utf-8',
+          'Cache-Control': 'public, max-age=600',
+        },
+      });
+    }
+
     const isSubtitleUrl =
-      /\.(vtt|srt)(\?|$)/i.test(finalUrl) || contentType.includes('text/vtt') || contentType.includes('subrip');
+      /\.(vtt|srt)(\?|$)/i.test(finalUrl) ||
+      contentType.includes('text/vtt') ||
+      contentType.includes('subrip') ||
+      contentType.includes('x-subrip');
 
     if (isSubtitleUrl) {
       const subText = await readTextBounded(upstream, 5 * 1024 * 1024);

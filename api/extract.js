@@ -116,6 +116,114 @@ async function fetchGraniteSubtitles(tmdbId, type, season, episode) {
   }
 }
 
+async function fetchImdbId(tmdbId, type) {
+  if (!tmdbId) return '';
+  try {
+    const res = await fetch(
+      `https://api.themoviedb.org/3/${type === 'tv' ? 'tv' : 'movie'}/${tmdbId}/external_ids?api_key=4e44d9029b1270a757cddc766a1bcb63`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (!res.ok) return '';
+    const json = await res.json();
+    return typeof json?.imdb_id === 'string' && /^tt\d+$/i.test(json.imdb_id.trim()) ? json.imdb_id.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+async function fetchOpenSubtitlesV3(imdbId, type, season, episode) {
+  if (!imdbId) return [];
+  try {
+    const endpoint =
+      type === 'tv'
+        ? `https://opensubtitles-v3.strem.io/subtitles/series/${imdbId}:${season}:${episode}.json`
+        : `https://opensubtitles-v3.strem.io/subtitles/movie/${imdbId}.json`;
+    const res = await fetch(endpoint, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data?.subtitles) ? data.subtitles : [];
+    const indo = list.filter((s) => /^(ind|id)$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 2);
+    const eng = list.filter((s) => /^eng?$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 1);
+
+    const out = [];
+    indo.forEach((s, idx) => {
+      out.push({
+        url: s.url,
+        label: idx === 0 ? 'Indonesia (OpenSubtitles)' : `Indonesia (OpenSubtitles ${idx + 1})`,
+        lang: 'id',
+        referer: '',
+      });
+    });
+    if (eng[0]) {
+      out.push({
+        url: eng[0].url,
+        label: 'English (OpenSubtitles)',
+        lang: 'en',
+        referer: '',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchYifyIndoSubtitles(imdbId, type) {
+  if (!imdbId || type === 'tv') return [];
+  try {
+    const pageRes = await fetch(`https://yifysubtitles.ch/movie-imdb/${imdbId}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!pageRes.ok) return [];
+    const html = await pageRes.text();
+    const indoRows = [...html.matchAll(/<tr[\s\S]*?<\/tr>/gi)].filter((m) => /Indonesian/i.test(m[0]));
+    const detailPaths = indoRows
+      .map((m) => m[0].match(/href="(\/subtitles\/[^"]+)"/i)?.[1])
+      .filter(Boolean)
+      .slice(0, 2);
+
+    const out = [];
+    await Promise.all(
+      detailPaths.map(async (p, idx) => {
+        try {
+          const dRes = await fetch(`https://yifysubtitles.ch${p}`, {
+            headers: { 'User-Agent': 'Mozilla/5.0', Referer: `https://yifysubtitles.ch/movie-imdb/${imdbId}` },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!dRes.ok) return;
+          const dHtml = await dRes.text();
+          const dlPath = dHtml.match(/href="(\/subtitle\/[^"]+\.zip)"/i)?.[1];
+          if (!dlPath) return;
+          out.push({
+            url: `https://yifysubtitles.ch${dlPath}`,
+            label: idx === 0 ? 'Indonesia (YIFY)' : `Indonesia (YIFY ${idx + 1})`,
+            lang: 'id',
+            referer: 'https://yifysubtitles.ch/',
+          });
+        } catch {}
+      })
+    );
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchExtraIndoSubtitles(tmdbId, type, season, episode) {
+  if (!tmdbId) return [];
+  const imdbId = await fetchImdbId(tmdbId, type);
+  if (!imdbId) return [];
+  const [osSubs, yifySubs] = await Promise.all([
+    fetchOpenSubtitlesV3(imdbId, type, season, episode),
+    fetchYifyIndoSubtitles(imdbId, type),
+  ]);
+  return [...yifySubs, ...osSubs];
+}
+
 async function extractFromVixSrc(tmdbId, type, season, episode) {
   if (!tmdbId) return null;
   const userAgent =
@@ -415,9 +523,10 @@ export async function GET(request) {
     const wave2 = orderedKeys.slice(6, 16);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
-    const [providerResults, graniteSubs, vixsrcResult, vidrockResult] = await Promise.all([
+    const [providerResults, graniteSubs, extraSubs, vixsrcResult, vidrockResult] = await Promise.all([
       raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
       fetchGraniteSubtitles(tmdbId, type, season, episode),
+      fetchExtraIndoSubtitles(tmdbId, type, season, episode),
       extractFromVixSrc(tmdbId, type, season, episode),
       extractFromVidrock(tmdbId, type, season, episode),
     ]);
@@ -465,7 +574,7 @@ export async function GET(request) {
       }
     }
 
-    for (const gsub of graniteSubs) {
+    for (const gsub of [...graniteSubs, ...extraSubs]) {
       if (!gsub.url || seenSubUrls.has(gsub.url)) continue;
       seenSubUrls.add(gsub.url);
       subtitles.push({
