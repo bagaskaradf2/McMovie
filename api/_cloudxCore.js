@@ -525,6 +525,22 @@ export async function extractDirectMediaFromHost(rawEmbedUrl, referer, { skipVer
   }
 }
 
+const NUMBER_WORD_MAP = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  ii: '2',
+  iii: '3',
+  iv: '4',
+};
+
 export function normalizeTitleForMatch(raw) {
   return (raw || '')
     .toLowerCase()
@@ -534,6 +550,7 @@ export function normalizeTitleForMatch(raw) {
     .replace(/\(\s*(19\d\d|20\d\d)(?:\s*[-–]\s*(19\d\d|20\d\d))?\s*\)/g, ' ')
     .replace(/\b(19\d\d|20\d\d)\b$/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|ii|iii|iv)\b/g, (w) => NUMBER_WORD_MAP[w] || w)
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -856,12 +873,32 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
     return sub.split(' ').filter(Boolean).length >= 2 ? sub : '';
   };
 
+  const DIGIT_TO_WORD = {
+    1: 'One',
+    2: 'Two',
+    3: 'Three',
+    4: 'Four',
+    5: 'Five',
+    6: 'Six',
+    7: 'Seven',
+    8: 'Eight',
+    9: 'Nine',
+  };
+  const swapNumberWords = (s) => {
+    const replaced = (s || '').replace(/\b([1-9])\b/g, (_, d) => DIGIT_TO_WORD[d] || d);
+    return replaced !== s ? replaced : '';
+  };
+
   const baseSearchTitle = cleanSearchQuery(cleanVariant(originalTitle) || cleanVariant(title) || title || originalTitle);
   const queryPool = [];
   if (type === 'tv' && season > 1 && baseSearchTitle) {
     queryPool.push(`${baseSearchTitle} Season ${season}`);
   }
-  if (baseSearchTitle) queryPool.push(baseSearchTitle);
+  if (baseSearchTitle) {
+    queryPool.push(baseSearchTitle);
+    const numVariant = swapNumberWords(baseSearchTitle);
+    if (numVariant) queryPool.push(numVariant);
+  }
   if (type === 'tv' && baseSearchTitle) {
     queryPool.push(`${baseSearchTitle} Season ${season} Episode ${episode}`);
     queryPool.push(`${baseSearchTitle} Episode ${episode}`);
@@ -875,7 +912,7 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
   const searchQueries = [...new Set(queryPool.filter(Boolean))];
 
   const candidateMap = new Map();
-  const maxQueries = type === 'tv' ? 4 : 3;
+  const maxQueries = 4;
   for (const q of searchQueries.slice(0, maxQueries)) {
     try {
       const searchUrl = `${baseUrl}/?s=${encodeURIComponent(q)}&post_type[]=post&post_type[]=tv`;

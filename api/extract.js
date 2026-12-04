@@ -107,7 +107,7 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
         'User-Agent': userAgent,
         Referer: 'https://vixsrc.to/',
       },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(5500),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -119,7 +119,7 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
         'User-Agent': userAgent,
         Referer: 'https://vixsrc.to/',
       },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(5500),
     });
     if (!embedRes.ok) return null;
 
@@ -139,17 +139,6 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
     if (/window\.canPlayFHD\s*=\s*true/i.test(blk)) {
       masterUrl.searchParams.set('h', '1');
     }
-
-    const verifyRes = await fetch(masterUrl.toString(), {
-      headers: {
-        'User-Agent': userAgent,
-        Referer: embedUrl,
-      },
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!verifyRes.ok) return null;
-    const playlistText = await verifyRes.text();
-    if (!playlistText.trimStart().startsWith('#EXTM3U')) return null;
 
     return {
       provider: 'vixsrc',
