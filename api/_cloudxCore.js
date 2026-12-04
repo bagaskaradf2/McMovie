@@ -11,7 +11,7 @@ const USER_AGENT =
 export const FALLBACK_MIRRORS = {
   ngefilm: 'https://new39.ngefilm.site',
   savefilm: 'https://new13.savefilm21info.com',
-  indomax: 'https://akses16.indomax21.xyz',
+  indomax: 'https://idmxl.ink',
   klikxxi: 'https://klikxxi.shop',
   wgfilm21: 'https://alternatif3.wgfilm21.net',
   pusatmovie: 'https://refugepdx.com',
@@ -21,6 +21,10 @@ export const FALLBACK_MIRRORS = {
   kawanfilm: 'https://tv2.kawanfilm21.co',
   nomat: 'https://nomat.shop',
   sarangfilm: 'https://sarangfilm.diy',
+  filmlokal: 'https://tv1.filmlokal.me',
+  layarwarna: 'https://hisgloryco.com',
+  nontonfilm: 'https://surgafilm21.homes',
+  pencurimovie: 'https://ww11.pencurimovie.sbs',
 };
 
 export const PROVIDER_PRIORITY = [
@@ -36,6 +40,10 @@ export const PROVIDER_PRIORITY = [
   'kawanfilm',
   'nomat',
   'sarangfilm',
+  'filmlokal',
+  'layarwarna',
+  'nontonfilm',
+  'pencurimovie',
 ];
 
 const ADULT_TITLE_REGEX =
@@ -56,6 +64,10 @@ export const PROVIDER_LABELS = {
   kawanfilm: 'KawanFilm',
   nomat: 'Nomat',
   sarangfilm: 'SarangFilm',
+  filmlokal: 'FilmLokal',
+  layarwarna: 'LayarWarna',
+  nontonfilm: 'NontonFilm',
+  pencurimovie: 'PencuriMovie',
 };
 
 const BLOCKED_EMBED_HOSTS = [

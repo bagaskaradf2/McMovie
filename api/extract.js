@@ -92,35 +92,6 @@ async function fetchGraniteSubtitles(tmdbId, type, season, episode) {
   }
 }
 
-function buildBackupServers(tmdbId, type, season, episode) {
-  if (!tmdbId) return [];
-  const qs = 'primaryColor=ffffff&secondaryColor=141418&iconColor=ffffff&title=false&poster=true&autoplay=true&nextbutton=false';
-  const vidoraUrl =
-    type === 'tv'
-      ? `https://vidora.ac/tv/${tmdbId}/${season}/${episode}?${qs}`
-      : `https://vidora.ac/movie/${tmdbId}?${qs}`;
-  const atlanticUrl =
-    type === 'tv'
-      ? `https://atlantic.bz/tv/${tmdbId}`
-      : `https://atlantic.bz/movie/${tmdbId}`;
-  return [
-    {
-      id: 'vidora_4k',
-      label: 'Vidora 4K (Backup)',
-      provider: 'vidora',
-      type: 'embed',
-      url: vidoraUrl,
-    },
-    {
-      id: 'atlantic_web',
-      label: 'Atlantic Mirror',
-      provider: 'atlantic',
-      type: 'external',
-      url: atlanticUrl,
-    },
-  ];
-}
-
 async function raceProvidersWithGrace(providerKeys, mirrors, params, graceMs = 1200, hardCapMs = 8000) {
   return new Promise((resolve) => {
     const results = [];
@@ -248,7 +219,7 @@ export async function GET(request) {
     }
 
     const wave1 = orderedKeys.slice(0, 6);
-    const wave2 = orderedKeys.slice(6, 12);
+    const wave2 = orderedKeys.slice(6, 16);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
     const [providerResults, graniteSubs] = await Promise.all([
@@ -338,13 +309,11 @@ export async function GET(request) {
       return rank(a) - rank(b);
     });
 
-    const backupServers = buildBackupServers(tmdbId, type, season, episode);
     const payload = {
-      ok: streams.length > 0 || backupServers.length > 0,
+      ok: streams.length > 0,
       matchedTitle: matchedTitle || title || originalTitle,
       streams,
       subtitles,
-      backupServers,
       providersChecked,
     };
 
