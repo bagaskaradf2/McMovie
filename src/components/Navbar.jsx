@@ -88,6 +88,11 @@ export default function Navbar({
           onClick={() => handleNavClick('home')}
           className="flex items-center px-3 py-1.5 rounded-full group text-left flex-none"
         >
+          <img
+            src="/logo.png"
+            alt=""
+            className="w-6 h-6 object-contain flex-none"
+          />
           <span className="text-lg font-extrabold tracking-tight text-white group-hover:text-zinc-200 transition-colors">
             McMovies<span className="text-red-500">.</span>
           </span>
