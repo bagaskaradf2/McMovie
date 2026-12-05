@@ -46,9 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create ios-latest mobile/build/ipa/McMovies.ipa \
-            --title "McMovies iOS (IPA)" \
-            --notes "Unsigned iOS IPA for iPhone & iPad (install via Sideloadly / AltStore)." \
-            --clobber || (
-              gh release upload ios-latest mobile/build/ipa/McMovies.ipa --clobber
-            )
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest mobile/build/ipa/McMovies.ipa --clobber
+          else
+            gh release create ios-latest mobile/build/ipa/McMovies.ipa \
+              --title "McMovies iOS (IPA)" \
+              --notes "Unsigned iOS IPA for iPhone & iPad (install via Sideloadly / AltStore)."
+          fi

@@ -173,15 +173,29 @@ export default function DownloadPage() {
               HLS, serta subtitle kustom.
             </p>
 
-            <div className="mt-5 p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] text-xs text-zinc-300 leading-relaxed space-y-2">
-              <div className="font-bold text-white">Status Build File .IPA</div>
+            <div className="flex flex-wrap items-center gap-3 mt-6">
+              <a
+                href="https://github.com/bagaskaradf2/McMovie/releases/download/ios-latest/McMovies.ipa"
+                download="McMovies-v1.0.0.ipa"
+                className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full bg-white text-black hover:bg-zinc-200 font-bold text-sm transition-all shadow-lg"
+              >
+                <Download className="w-4 h-4" />
+                Unduh IPA iOS (v1.0.0)
+              </a>
+              <span className="text-xs text-zinc-400 px-3 py-2 rounded-full bg-white/[0.04] border border-white/[0.08]">
+                iOS 13.0+ • iPhone &amp; iPad • Sideloadly / AltStore
+              </span>
+            </div>
+
+            <div className="mt-5 p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] text-xs text-zinc-300 leading-relaxed space-y-1.5">
+              <div className="font-bold text-white">Cara Instal via Sideloadly (Windows / Mac)</div>
               <p className="text-zinc-400">
-                Kompilasi biner <span className="text-zinc-200 font-semibold">McMovies.ipa</span> membutuhkan
-                mesin macOS + Xcode. Source proyek iOS (<span className="text-zinc-200 font-semibold">ios/</span>,{' '}
-                <span className="text-zinc-200 font-semibold">AppDelegate.swift</span>, dan workflow{' '}
-                <span className="text-zinc-200 font-semibold">build-ios-ipa.yml</span>) sudah disiapkan agar dapat
-                dibangun menjadi <span className="text-zinc-200 font-semibold">McMovies.ipa</span> (unsigned untuk
-                AltStore / Sideloadly / Xcode).
+                1. Unduh <span className="text-zinc-200 font-semibold">McMovies.ipa</span> di atas. 2. Hubungkan
+                iPhone/iPad ke PC via kabel USB, buka <span className="text-zinc-200 font-semibold">Sideloadly</span>,
+                seret file <span className="text-zinc-200 font-semibold">.ipa</span>, masukkan Apple ID, lalu tekan{' '}
+                <span className="text-zinc-200 font-semibold">Start</span>. 3. Di iPhone/iPad buka{' '}
+                <span className="text-zinc-200 font-semibold">Pengaturan &gt; Umum &gt; Manajemen VPN &amp; Perangkat</span>{' '}
+                lalu pilih <span className="text-zinc-200 font-semibold">Percayai</span>.
               </p>
             </div>
           </div>
