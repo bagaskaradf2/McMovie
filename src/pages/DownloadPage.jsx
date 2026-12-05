@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Volume2,
   Sun,
+  Tablet,
 } from 'lucide-react';
 
 export default function DownloadPage() {
@@ -151,6 +152,70 @@ export default function DownloadPage() {
             <p className="text-zinc-400 leading-relaxed">
               Tekan Instal, buka aplikasi McMovies, dan nikmati film serta series langsung dari player native.
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* iOS (iPhone & iPad) Section */}
+      <div className="rounded-3xl bg-[#0A0A0C] border border-white/10 p-6 sm:p-10 mt-8">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="max-w-xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/[0.08] text-zinc-200 border border-white/10 mb-4">
+              <Tablet className="w-3.5 h-3.5" />
+              McMovies untuk iOS (iPhone &amp; iPad)
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight">
+              Versi iOS Native Tanpa WebView (iPhone &amp; iPad)
+            </h2>
+            <p className="text-sm text-zinc-400 mt-3 leading-relaxed">
+              Dibangun dengan Flutter Native (AVPlayer) dengan tampilan adaptif penuh untuk seluruh
+              ukuran layar iPhone dan iPad, kontrol gesture kecerahan/volume/seek, pengatur resolusi
+              HLS, serta subtitle kustom.
+            </p>
+
+            <div className="mt-5 p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] text-xs text-zinc-300 leading-relaxed space-y-2">
+              <div className="font-bold text-white">Status Build File .IPA</div>
+              <p className="text-zinc-400">
+                Kompilasi biner <span className="text-zinc-200 font-semibold">McMovies.ipa</span> membutuhkan
+                mesin macOS + Xcode. Source proyek iOS (<span className="text-zinc-200 font-semibold">ios/</span>,{' '}
+                <span className="text-zinc-200 font-semibold">AppDelegate.swift</span>, dan workflow{' '}
+                <span className="text-zinc-200 font-semibold">build-ios-ipa.yml</span>) sudah disiapkan agar dapat
+                dibangun menjadi <span className="text-zinc-200 font-semibold">McMovies.ipa</span> (unsigned untuk
+                AltStore / Sideloadly / Xcode).
+              </p>
+            </div>
+          </div>
+
+          <div className="w-full lg:w-[320px] rounded-2xl bg-[#141418] border border-white/10 p-5 flex-none">
+            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+              <div>
+                <div className="text-lg font-extrabold text-white tracking-tight">
+                  McMovies<span className="text-red-500">.</span>
+                </div>
+                <div className="text-xs text-zinc-400">iOS Universal (iPhone &amp; iPad)</div>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-white/10 text-zinc-200 border border-white/15 text-xs font-bold">
+                IPA Ready
+              </span>
+            </div>
+            <div className="space-y-3 pt-4 text-xs text-zinc-300">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Pemutar Video</span>
+                <span className="font-semibold text-white">Native AVPlayer</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Resolusi Layar</span>
+                <span className="font-semibold text-white">Semua iPhone &amp; iPad</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Pengaturan Video</span>
+                <span className="font-semibold text-white">Resolusi HLS, Speed, Layar</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Subtitle</span>
+                <span className="font-semibold text-white">Font, Posisi Bebas, Sync</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
