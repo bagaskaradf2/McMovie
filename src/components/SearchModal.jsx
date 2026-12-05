@@ -31,13 +31,14 @@ function mergeAndDeduplicateSeries(items) {
       (item.episodes && item.episodes.length > 0) ||
       Boolean(item.first_air_date);
 
+    const audioBucket = item.isDubIndo ? 'dub' : 'sub';
+
     if (isSeries) {
       const normTitle = normalizeSeriesTitle(item.title || item.name || '');
-      const groupKey = item.tmdbId ? `tmdb_${item.tmdbId}` : `series_${normTitle}`;
+      const groupKey = item.tmdbId ? `${audioBucket}_tmdb_${item.tmdbId}` : `${audioBucket}_series_${normTitle}`;
       if (seenMap.has(groupKey)) {
         const existing = seenMap.get(groupKey);
         if (!existing.poster_path && item.poster_path) existing.poster_path = item.poster_path;
-        if (!existing.isDubIndo && item.isDubIndo) existing.hasDubIndo = true;
         if (item.episodes && Array.isArray(item.episodes)) {
           existing.episodes = [...(existing.episodes || []), ...item.episodes];
         }
@@ -48,7 +49,7 @@ function mergeAndDeduplicateSeries(items) {
       result.push(mergedItem);
     } else {
       const rawTitle = (item.title || item.name || '').toLowerCase().trim();
-      const movieKey = item.id ? `movie_${item.id}` : `movie_${rawTitle}`;
+      const movieKey = item.id ? `${audioBucket}_movie_${item.id}` : `${audioBucket}_movie_${rawTitle}`;
       if (!seenMap.has(movieKey)) {
         seenMap.set(movieKey, item);
         result.push(item);
@@ -78,6 +79,7 @@ export default function SearchModal({
 }) {
   const [query, setQuery] = useState('');
   const [selectedProvider, setSelectedProvider] = useState('all');
+  const [audioFilter, setAudioFilter] = useState('all'); // 'all' | 'sub' | 'dub'
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -126,17 +128,26 @@ export default function SearchModal({
     return () => clearTimeout(timer);
   }, [query, selectedProvider]);
 
+  const dubResults = results.filter((item) => Boolean(item?.isDubIndo));
+  const subResults = results.filter((item) => !item?.isDubIndo);
+  const visibleItems =
+    audioFilter === 'dub'
+      ? dubResults
+      : audioFilter === 'sub'
+      ? subResults
+      : [...dubResults, ...subResults];
+
   const handleInputKeyDown = (e) => {
-    if (results.length === 0) return;
+    if (visibleItems.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIndex((prev) => Math.min(results.length - 1, prev + 1));
+      setActiveIndex((prev) => Math.min(visibleItems.length - 1, prev + 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIndex((prev) => Math.max(0, prev - 1));
-    } else if (e.key === 'Enter' && activeIndex >= 0 && results[activeIndex]) {
+    } else if (e.key === 'Enter' && activeIndex >= 0 && visibleItems[activeIndex]) {
       e.preventDefault();
-      onMovieClick(results[activeIndex]);
+      onMovieClick(visibleItems[activeIndex]);
     }
   };
 
@@ -204,6 +215,54 @@ export default function SearchModal({
           })}
         </div>
 
+        {/* Audio Category Filter Bar (clearly separates Dub Indo vs Sub Indo / Original) */}
+        {results.length > 0 && !loading && (
+          <div className="px-4 py-2 border-b border-white/[0.06] bg-white/[0.02] flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-medium text-zinc-400 mr-1 whitespace-nowrap">Audio:</span>
+            <button
+              onClick={() => {
+                setAudioFilter('all');
+                setActiveIndex(-1);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                audioFilter === 'all'
+                  ? 'bg-white text-black'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 border border-white/[0.08]'
+              }`}
+            >
+              Semua ({results.length})
+            </button>
+            <button
+              onClick={() => {
+                setAudioFilter('dub');
+                setActiveIndex(-1);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                audioFilter === 'dub'
+                  ? 'bg-emerald-500 text-black'
+                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${audioFilter === 'dub' ? 'bg-black' : 'bg-emerald-400'}`} />
+              Dubbing Indonesia ({dubResults.length})
+            </button>
+            <button
+              onClick={() => {
+                setAudioFilter('sub');
+                setActiveIndex(-1);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                audioFilter === 'sub'
+                  ? 'bg-sky-400 text-black'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-white/[0.10]'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${audioFilter === 'sub' ? 'bg-black' : 'bg-sky-400'}`} />
+              Sub Indo / Original ({subResults.length})
+            </button>
+          </div>
+        )}
+
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {!query && selectedProvider === 'all' && (
@@ -230,26 +289,100 @@ export default function SearchModal({
               <div className="w-7 h-7 rounded-full border-2 border-white/20 border-t-white animate-spin" />
               <span>Mencari di katalog {currentProviderObj.name}...</span>
             </div>
+          ) : visibleItems.length > 0 ? (
+            <div className="space-y-6">
+              {(audioFilter === 'all' || audioFilter === 'dub') && dubResults.length > 0 && (
+                <section>
+                  <div className="flex items-center justify-between mb-3 pb-2 border-b border-emerald-500/20">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-black text-[10px] font-bold uppercase tracking-wider">
+                        DUB INDO
+                      </span>
+                      <h3 className="text-sm font-semibold text-white">
+                        Audio Dubbing Indonesia
+                      </h3>
+                    </div>
+                    <span className="text-xs text-emerald-300 font-medium">
+                      {dubResults.length} judul
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                    {dubResults.map((item, idx) => (
+                      <div
+                        key={`dub-${item.id}-${item.provider || 'dub'}-${idx}`}
+                        className={
+                          activeIndex === idx ? 'ring-2 ring-emerald-400 rounded-xl p-0.5 transition-all' : ''
+                        }
+                      >
+                        <MovieCard
+                          item={item}
+                          variant="poster"
+                          className="w-full"
+                          showAudioBadge
+                          onClick={onMovieClick}
+                          onPlay={onPlayClick}
+                          isWatchlisted={watchlistIds.has(String(item.id))}
+                          onToggleWatchlist={onToggleWatchlist}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {(audioFilter === 'all' || audioFilter === 'sub') && subResults.length > 0 && (
+                <section>
+                  <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-white/15 text-zinc-100 border border-white/20 text-[10px] font-bold uppercase tracking-wider">
+                        SUB INDO
+                      </span>
+                      <h3 className="text-sm font-semibold text-white">
+                        Film &amp; Series (Sub Indo / Original)
+                      </h3>
+                    </div>
+                    <span className="text-xs text-zinc-400 font-medium">
+                      {subResults.length} judul
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                    {subResults.map((item, idx) => {
+                      const flatIndex = audioFilter === 'all' ? dubResults.length + idx : idx;
+                      return (
+                        <div
+                          key={`sub-${item.id}-${item.provider || 'sub'}-${idx}`}
+                          className={
+                            activeIndex === flatIndex ? 'ring-2 ring-white rounded-xl p-0.5 transition-all' : ''
+                          }
+                        >
+                          <MovieCard
+                            item={item}
+                            variant="poster"
+                            className="w-full"
+                            showAudioBadge
+                            onClick={onMovieClick}
+                            onPlay={onPlayClick}
+                            isWatchlisted={watchlistIds.has(String(item.id))}
+                            onToggleWatchlist={onToggleWatchlist}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>
           ) : results.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-              {results.map((item, idx) => (
-                <div
-                  key={`${item.id}-${item.provider || 'gen'}-${idx}`}
-                  className={
-                    activeIndex === idx ? 'ring-2 ring-white rounded-xl p-0.5 transition-all' : ''
-                  }
-                >
-                  <MovieCard
-                    item={item}
-                    variant="poster"
-                    className="w-full"
-                    onClick={onMovieClick}
-                    onPlay={onPlayClick}
-                    isWatchlisted={watchlistIds.has(String(item.id))}
-                    onToggleWatchlist={onToggleWatchlist}
-                  />
-                </div>
-              ))}
+            <div className="py-14 text-center text-zinc-400 text-sm">
+              <p className="font-semibold text-white mb-1">
+                Tidak ada hasil {audioFilter === 'dub' ? 'Dubbing Indonesia' : 'Sub Indo / Original'} untuk "{query}"
+              </p>
+              <button
+                onClick={() => setAudioFilter('all')}
+                className="mt-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-black"
+              >
+                Tampilkan Semua ({results.length})
+              </button>
             </div>
           ) : query ? (
             <div className="py-16 text-center text-zinc-400 text-sm">
@@ -266,9 +399,14 @@ export default function SearchModal({
         </div>
 
         {/* Footer Result Count */}
-        <div className="px-4 py-2.5 border-t border-white/[0.08] bg-black/25 flex items-center justify-end text-[11px] text-zinc-400">
+        <div className="px-4 py-2.5 border-t border-white/[0.08] bg-black/25 flex items-center justify-between text-[11px] text-zinc-400">
+          <span>
+            {results.length > 0
+              ? `Dub Indo: ${dubResults.length} • Sub Indo / Original: ${subResults.length}`
+              : currentProviderObj.name}
+          </span>
           <span className="text-zinc-300 font-medium">
-            {results.length > 0 ? `${results.length} hasil ditemukan` : currentProviderObj.name}
+            {visibleItems.length > 0 ? `${visibleItems.length} ditampilkan` : currentProviderObj.name}
           </span>
         </div>
       </div>

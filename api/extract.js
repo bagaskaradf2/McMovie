@@ -89,7 +89,7 @@ async function fetchGraniteSubtitles(tmdbId, type, season, episode) {
     if (!Array.isArray(list)) return [];
 
     const valid = list.filter((e) => e && typeof e.file === 'string' && e.file.startsWith('http') && e.label);
-    const indo = valid.filter((e) => /indo/i.test(e.label)).slice(0, 2);
+    const indo = valid.filter((e) => /indo|bahasa/i.test(e.label)).slice(0, 3);
     const engNonHi = valid.filter((e) => /^english(?:\s*\d+)?$/i.test(e.label.trim()));
     const engAny = valid.filter((e) => /^english\b/i.test(e.label.trim()));
     const eng = (engNonHi.length > 0 ? engNonHi : engAny).slice(0, 2);
@@ -145,7 +145,7 @@ async function fetchOpenSubtitlesV3(imdbId, type, season, episode) {
     if (!res.ok) return [];
     const data = await res.json();
     const list = Array.isArray(data?.subtitles) ? data.subtitles : [];
-    const indo = list.filter((s) => /^(ind|id)$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 2);
+    const indo = list.filter((s) => /^(ind|id|in)$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 3);
     const eng = list.filter((s) => /^eng?$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 1);
 
     const out = [];
@@ -344,7 +344,7 @@ async function extractFromVidrock(tmdbId, type, season, episode) {
     });
 
     const verified = await Promise.all(
-      candidates.slice(0, 6).map(async (c) => {
+      candidates.slice(0, 8).map(async (c) => {
         try {
           const r = await fetch(c.url, {
             method: c.type === 'mp4' ? 'HEAD' : 'GET',
@@ -353,7 +353,7 @@ async function extractFromVidrock(tmdbId, type, season, episode) {
               Referer: 'https://vidrock.net/',
               Origin: 'https://vidrock.net',
             },
-            signal: AbortSignal.timeout(3000),
+            signal: AbortSignal.timeout(3500),
           });
           if (!r.ok) return null;
           if (c.type === 'hls') {
@@ -540,9 +540,12 @@ export async function GET(request) {
     const hasWave1Streams = providerResults.some((r) => Array.isArray(r?.streams) && r.streams.length > 0);
     const hasGlobalStreams =
       Boolean(vixsrcResult?.streams?.length > 0) || Boolean(vidrockResult?.streams?.length > 0);
-    if (!hasWave1Streams && !hasGlobalStreams && wave2.length > 0) {
-      providersChecked.push(...wave2);
-      const wave2Results = await raceProvidersWithGrace(wave2, mirrors, params, 1800, 6500);
+    if (!hasWave1Streams && wave2.length > 0) {
+      const wave2Keys = hasGlobalStreams ? wave2.slice(0, 6) : wave2;
+      const wave2Grace = hasGlobalStreams ? 1200 : 1800;
+      const wave2Cap = hasGlobalStreams ? 4200 : 6500;
+      providersChecked.push(...wave2Keys);
+      const wave2Results = await raceProvidersWithGrace(wave2Keys, mirrors, params, wave2Grace, wave2Cap);
       allProviderResults = [...allProviderResults, ...wave2Results];
     }
 

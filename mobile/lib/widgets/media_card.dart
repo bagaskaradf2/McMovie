@@ -9,6 +9,7 @@ class MediaCard extends StatelessWidget {
   final bool landscape;
   final double? width;
   final double? progress;
+  final bool showAudioLabel;
 
   const MediaCard({
     super.key,
@@ -17,6 +18,7 @@ class MediaCard extends StatelessWidget {
     this.landscape = false,
     this.width,
     this.progress,
+    this.showAudioLabel = false,
   });
 
   @override
@@ -78,7 +80,7 @@ class MediaCard extends StatelessWidget {
                           style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                         ),
                       ),
-                    if (item.badge.isNotEmpty)
+                    if (showAudioLabel || item.badge.isNotEmpty)
                       Positioned(
                         top: 6,
                         left: 6,
@@ -87,14 +89,18 @@ class MediaCard extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: item.isDubIndo
                                 ? AppTheme.accentEmerald
-                                : Colors.black.withValues(alpha: 0.75),
+                                : Colors.black.withValues(alpha: 0.78),
                             borderRadius: BorderRadius.circular(6),
                             border: item.isDubIndo
                                 ? null
-                                : Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                                : Border.all(color: Colors.white.withValues(alpha: 0.16)),
                           ),
                           child: Text(
-                            item.badge,
+                            showAudioLabel
+                                ? (item.isDubIndo
+                                    ? 'DUB INDO'
+                                    : (item.isSeries ? 'SUB INDO • SERIES' : 'SUB INDO • FILM'))
+                                : item.badge,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

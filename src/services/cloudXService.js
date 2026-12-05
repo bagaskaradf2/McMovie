@@ -174,6 +174,8 @@ export const CloudXService = {
       const dubRes = await DubIndoService.searchDubIndo(q);
       return (dubRes || []).map(i => ({
         ...i,
+        isDubIndo: true,
+        audioType: 'dub_indo',
         provider: 'dubindo',
         badge: 'Dub Indo'
       }));
@@ -203,27 +205,29 @@ export const CloudXService = {
       TmdbService.searchMulti(q).catch(() => [])
     ]);
 
-    const taggedMb = (mbRes || []).map(i => ({ ...i, provider: 'moviebox', badge: 'MovieBox' }));
-    const taggedDub = (dubRes || []).map(i => ({ ...i, provider: 'dubindo', badge: 'Dub Indo' }));
-    const taggedTmdb = (tmdbRes || []).map(i => ({ ...i, provider: 'sflix', badge: 'Sflix' }));
+    const taggedMb = (mbRes || []).map(i => ({ ...i, isDubIndo: Boolean(i.isDubIndo), provider: 'moviebox', badge: 'MovieBox' }));
+    const taggedDub = (dubRes || []).map(i => ({ ...i, isDubIndo: true, audioType: 'dub_indo', provider: 'dubindo', badge: 'Dub Indo' }));
+    const taggedTmdb = (tmdbRes || []).map(i => ({ ...i, isDubIndo: false, provider: 'sflix', badge: 'Sub Indo' }));
+    const taggedCloudX = matchingCloudX.map(i => ({ ...i, isDubIndo: Boolean(i.isDubIndo) }));
 
-    // Merge and prioritize CloudX verified provider items and Dub Indo
+    // Keep Dub Indo and Non-Dub (Sub Indo / Original) strictly separate during deduplication
     const combined = [
-      ...matchingCloudX,
-      ...taggedDub.slice(0, 8),
-      ...taggedMb.slice(0, 8),
+      ...taggedDub.slice(0, 16),
+      ...taggedCloudX,
+      ...taggedMb.slice(0, 10),
       ...taggedTmdb
     ];
 
-    // Deduplicate by title/id
     const seen = new Set();
     const finalResults = [];
 
     for (const item of combined) {
       if (!item) continue;
-      const key = (item.title || item.name || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-      if (key && !seen.has(key)) {
-        seen.add(key);
+      const normKey = (item.title || item.name || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+      const bucket = item.isDubIndo ? 'dub' : 'sub';
+      const dedupeKey = `${bucket}_${normKey}`;
+      if (normKey && !seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
         finalResults.push(item);
       }
     }

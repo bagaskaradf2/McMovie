@@ -18,6 +18,7 @@ function MovieCard({
   onPlay,
   isWatchlisted,
   onToggleWatchlist,
+  showAudioBadge = false,
   className,
 }) {
   const [imageError, setImageError] = useState(false);
@@ -126,6 +127,21 @@ function MovieCard({
           </button>
         </div>
 
+        {/* Optional Top-Left Audio Label (used in Search to clearly separate Dub Indo vs Sub Indo) */}
+        {showAudioBadge && (
+          <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-md backdrop-blur-md ${
+                item.isDubIndo
+                  ? 'bg-emerald-500 text-black'
+                  : 'bg-black/75 text-zinc-100 border border-white/15'
+              }`}
+            >
+              {item.isDubIndo ? 'DUB INDO' : isSeries ? 'SUB INDO • SERIES' : 'SUB INDO • FILM'}
+            </span>
+          </div>
+        )}
+
         {/* Hover-Only Top-Right Watchlist Button */}
         <button
           onClick={handleWatchlistClick}
@@ -150,7 +166,13 @@ function MovieCard({
         </h3>
         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="px-1.5 py-[1px] rounded bg-white/[0.08] text-[10px] font-semibold uppercase tracking-wider text-zinc-300 truncate max-w-[92px]">
+            <span
+              className={`px-1.5 py-[1px] rounded text-[10px] font-semibold uppercase tracking-wider truncate max-w-[96px] ${
+                item.isDubIndo
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                  : 'bg-white/[0.08] text-zinc-300'
+              }`}
+            >
               {compactTag}
             </span>
             {subMeta && <span className="flex-none text-zinc-400">{subMeta}</span>}
