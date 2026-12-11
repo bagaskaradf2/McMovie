@@ -674,11 +674,11 @@ export default function CinemaPlayer({
         backBufferLength: 30,
         maxBufferHole: 0.5,
         startLevel: -1,
-        manifestLoadingTimeOut: 15000,
+        manifestLoadingTimeOut: 14000,
         levelLoadingTimeOut: 12000,
-        fragLoadingTimeOut: 22000,
-        fragLoadingMaxRetry: 2,
-        fragLoadingRetryDelay: 500,
+        fragLoadingTimeOut: 14000,
+        fragLoadingMaxRetry: 1,
+        fragLoadingRetryDelay: 400,
       });
       hlsRef.current = hls;
       hls.loadSource(srcUrl);

@@ -1,4 +1,12 @@
 {
+  "functions": {
+    "api/hls-proxy.js": {
+      "maxDuration": 30
+    },
+    "api/extract.js": {
+      "maxDuration": 25
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",
