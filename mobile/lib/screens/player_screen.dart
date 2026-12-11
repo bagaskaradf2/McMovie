@@ -310,15 +310,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return hits.join('\n');
   }
 
-  TextStyle _resolvedSubTextStyle() {
+  TextStyle _resolvedSubTextStyle({bool strokePass = false}) {
     final base = TextStyle(
       fontSize: _subPrefs.fontSize,
       fontWeight: FontWeight.w600,
-      color: Color(_subPrefs.colorValue),
+      color: strokePass ? null : Color(_subPrefs.colorValue),
+      foreground: strokePass
+          ? (Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.2
+            ..strokeJoin = StrokeJoin.round
+            ..color = Colors.black)
+          : null,
       height: 1.3,
-      shadows: const [
-        Shadow(color: Colors.black, blurRadius: 6, offset: Offset(0, 1)),
-      ],
+      shadows: strokePass
+          ? null
+          : const [
+              Shadow(color: Colors.black, blurRadius: 6, offset: Offset(0, 1)),
+            ],
     );
     switch (_subPrefs.fontId) {
       case 'sans':
@@ -331,6 +340,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
       default:
         return GoogleFonts.poppins(textStyle: base);
     }
+  }
+
+  Widget _buildStyledSubtitleText(String text) {
+    if (!_subPrefs.hasStroke) {
+      return Text(
+        text,
+        textAlign: TextAlign.center,
+        style: _resolvedSubTextStyle(),
+      );
+    }
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: _resolvedSubTextStyle(strokePass: true),
+        ),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: _resolvedSubTextStyle(),
+        ),
+      ],
+    );
   }
 
   Future<void> _ensureSeriesEpisodes() async {
@@ -932,11 +966,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text(
-                          'Contoh tampilan subtitle.',
-                          textAlign: TextAlign.center,
-                          style: _resolvedSubTextStyle(),
-                        ),
+                        child: _buildStyledSubtitleText('Contoh tampilan subtitle.'),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1151,6 +1181,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: _subPrefs.hasBackground ? Colors.black : Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => applyPrefs(
+                            _subPrefs.copyWith(hasStroke: !_subPrefs.hasStroke),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _subPrefs.hasStroke ? Colors.white : AppTheme.bgObsidian,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: AppTheme.borderHairline),
+                            ),
+                            child: Text(
+                              'Stroke',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _subPrefs.hasStroke ? Colors.black : Colors.white,
                               ),
                             ),
                           ),
@@ -1890,11 +1943,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text(
-                            _activeCueText,
-                            textAlign: TextAlign.center,
-                            style: _resolvedSubTextStyle(),
-                          ),
+                          child: _buildStyledSubtitleText(_activeCueText),
                         ),
                       ),
                     ),

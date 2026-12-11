@@ -7,6 +7,7 @@ class SubtitlePrefs {
   final double fontSize;
   final int colorValue;
   final bool hasBackground;
+  final bool hasStroke;
   final double posX;
   final double posY;
   final double offsetSec;
@@ -16,6 +17,7 @@ class SubtitlePrefs {
     this.fontSize = 15.5,
     this.colorValue = 0xFFFFFFFF,
     this.hasBackground = true,
+    this.hasStroke = true,
     this.posX = 0.5,
     this.posY = 0.84,
     this.offsetSec = 0.0,
@@ -26,6 +28,7 @@ class SubtitlePrefs {
     double? fontSize,
     int? colorValue,
     bool? hasBackground,
+    bool? hasStroke,
     double? posX,
     double? posY,
     double? offsetSec,
@@ -35,6 +38,7 @@ class SubtitlePrefs {
       fontSize: fontSize ?? this.fontSize,
       colorValue: colorValue ?? this.colorValue,
       hasBackground: hasBackground ?? this.hasBackground,
+      hasStroke: hasStroke ?? this.hasStroke,
       posX: posX ?? this.posX,
       posY: posY ?? this.posY,
       offsetSec: offsetSec ?? this.offsetSec,
@@ -46,6 +50,7 @@ class SubtitlePrefs {
         'fontSize': fontSize,
         'colorValue': colorValue,
         'hasBackground': hasBackground,
+        'hasStroke': hasStroke,
         'posX': posX,
         'posY': posY,
         'offsetSec': offsetSec,
@@ -59,6 +64,7 @@ class SubtitlePrefs {
     final size = ((json['fontSize'] as num?)?.toDouble() ?? 15.5).clamp(11.0, 26.0);
     final colorVal = (json['colorValue'] as num?)?.toInt() ?? 0xFFFFFFFF;
     final hasBg = json['hasBackground'] != false;
+    final hasStroke = json['hasStroke'] != false;
     final px = ((json['posX'] as num?)?.toDouble() ?? 0.5).clamp(0.15, 0.85);
     final py = ((json['posY'] as num?)?.toDouble() ?? 0.84).clamp(0.10, 0.90);
     final off = ((json['offsetSec'] as num?)?.toDouble() ?? 0.0).clamp(-15.0, 15.0);
@@ -67,6 +73,7 @@ class SubtitlePrefs {
       fontSize: size,
       colorValue: colorVal,
       hasBackground: hasBg,
+      hasStroke: hasStroke,
       posX: px,
       posY: py,
       offsetSec: (off * 10).roundToDouble() / 10.0,

@@ -1536,7 +1536,11 @@ export default function CinemaPlayer({
                     fontSize: `clamp(13px, ${(prefs.subSize / 100) * 1.45}vw, ${Math.round((prefs.subSize / 100) * 20)}px)`,
                     color: prefs.subColor,
                     backgroundColor: prefs.subBg ? 'rgba(0, 0, 0, 0.72)' : 'transparent',
-                    textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)',
+                    WebkitTextStroke: prefs.subStroke ? '1.35px rgba(0, 0, 0, 0.96)' : '0px transparent',
+                    paintOrder: 'stroke fill',
+                    textShadow: prefs.subStroke
+                      ? '0 2px 4px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95)'
+                      : '0 2px 6px rgba(0, 0, 0, 0.95)',
                   }}
                 >
                   {displayText}
@@ -2261,6 +2265,9 @@ export default function CinemaPlayer({
                           fontSize: `${Math.round((prefs.subSize / 100) * 13)}px`,
                           color: prefs.subColor,
                           backgroundColor: prefs.subBg ? 'rgba(0,0,0,0.75)' : 'transparent',
+                          WebkitTextStroke: prefs.subStroke ? '1.15px rgba(0,0,0,0.96)' : '0px transparent',
+                          paintOrder: 'stroke fill',
+                          textShadow: prefs.subStroke ? '0 1px 3px rgba(0,0,0,0.95)' : 'none',
                         }}
                       >
                         Contoh tampilan subtitle.
@@ -2368,16 +2375,28 @@ export default function CinemaPlayer({
                         ))}
                       </div>
 
-                      <button
-                        onClick={() => updatePref({ subBg: !prefs.subBg })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                          prefs.subBg
-                            ? 'bg-white text-black'
-                            : 'bg-white/10 text-zinc-300 hover:bg-white/20'
-                        }`}
-                      >
-                        Latar
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => updatePref({ subBg: !prefs.subBg })}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                            prefs.subBg
+                              ? 'bg-white text-black'
+                              : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                          }`}
+                        >
+                          Latar
+                        </button>
+                        <button
+                          onClick={() => updatePref({ subStroke: !prefs.subStroke })}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                            prefs.subStroke
+                              ? 'bg-white text-black'
+                              : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                          }`}
+                        >
+                          Stroke
+                        </button>
+                      </div>
                     </div>
 
                     {/* Timing Sync (Pas-kan ke Adegan) */}

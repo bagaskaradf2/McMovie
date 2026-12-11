@@ -10,6 +10,34 @@ const SUB_CHROME_UA =
 export const WATERMARK_CUE_REGEX =
   /\b(indoxxi|idfl|subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|sleepy_?boy|drafeir|mie\s*(?:goreng\s*)?cakalang|galank87|battosai212|dennyhajime|fuj69film|diterjemahkan\s*oleh|terjemahan\s*subtitel|subtitles?\s*(?:by|presented\s*by|oleh)|subbed\s*by|resync\s*by|sync\s*(?:and|&)\s*corrected\s*by|iklan(?:kan)?\s*produk|dukung\s*kami|support\s*dengan\s*like|anggota\s*vip|follow\s*(?:ig|instagram|twitter|tiktok))\b/i;
 
+const LITERAL_TERM_FIXES = [
+  [/\bManusia\s+Besi\b/gi, 'Iron Man'],
+  [/\bSi\s+Mata\s+Elang\b/g, 'Hawkeye'],
+  [/\bMata\s+Elang\b/g, 'Hawkeye'],
+  [/\bJanda\s+Hitam\b/gi, 'Black Widow'],
+  [/\bKapten\s+Amerika\b/gi, 'Captain America'],
+  [/\bManusia\s+Semut\b/gi, 'Ant-Man'],
+  [/\bManusia\s+Laba-?Laba\b/gi, 'Spider-Man'],
+  [/\bPenyihir\s+Merah\b/gi, 'Scarlet Witch'],
+  [/\bTentara\s+Musim\s+Dingin\b/gi, 'Winter Soldier'],
+  [/\bMesin\s+Perang\b/gi, 'War Machine'],
+  [/\bDokter\s+Aneh\b/gi, 'Doctor Strange'],
+  [/\b(?:Macan\s+Kumbang|Panther\s+Hitam)\b/gi, 'Black Panther'],
+  [/\bKsatria\s+Bulan\b/gi, 'Moon Knight'],
+  [/\bPengawal\s+Galaksi\b/gi, 'Guardians of the Galaxy'],
+  [/\bSaus\s+Mostar\b/gi, 'Saus Mustard'],
+  [/\bMostar\b/g, 'Mustard'],
+  [/\bmostar\b/g, 'mustard'],
+];
+
+export function normalizeIndonesianCueText(text) {
+  let out = String(text || '');
+  for (const [pattern, replacement] of LITERAL_TERM_FIXES) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
 export function decodeSubtitleBuffer(buf) {
   if (!buf || buf.length === 0) return '';
   if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
@@ -113,7 +141,7 @@ export function stripWatermarksToVtt(rawText) {
         body.push(lines[i].trim());
         i += 1;
       }
-      const joined = body.join('\n').trim();
+      const joined = normalizeIndonesianCueText(body.join('\n').trim());
       const plain = joined.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       if (
         startSec !== null &&
