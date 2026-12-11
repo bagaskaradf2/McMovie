@@ -62,8 +62,10 @@ function streamScore(s) {
     return s.priorityScore || 135;
   }
   if (s.provider === 'vixsrc') return 125;
+  if (s.provider === 'wgfilm21' && /_h\/master\.m3u8/i.test(s.url)) return 185;
+  if (s.provider === 'wgfilm21') return 170;
   if (s.host === 'voe.sx' && s.type === 'mp4') return 5;
-  if (s.host === 'voe.sx' && s.type === 'hls') return 130;
+  if (s.host === 'voe.sx' && s.type === 'hls') return 145;
   let score = s.type === 'hls' ? 100 : 10;
   if (/premilkyway|radiantgroveproduction/i.test(s.url)) {
     score += 55;
@@ -592,13 +594,16 @@ export async function GET(request) {
     const mirrors = await getCloudXMirrors();
 
     const orderedKeys = [];
-    if (mappedHint && mirrors[mappedHint]) {
+    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax' || mappedHint === 'wgfilm21') && mirrors.wgfilm21) {
+      orderedKeys.push('wgfilm21');
+    }
+    if (mappedHint && mirrors[mappedHint] && !orderedKeys.includes(mappedHint)) {
       orderedKeys.push(mappedHint);
     }
-    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax') && !orderedKeys.includes('indomax') && mirrors.indomax) {
+    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax' || mappedHint === 'wgfilm21') && !orderedKeys.includes('indomax') && mirrors.indomax) {
       orderedKeys.push('indomax');
     }
-    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax') && !orderedKeys.includes('ngefilm') && mirrors.ngefilm) {
+    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax' || mappedHint === 'wgfilm21') && !orderedKeys.includes('ngefilm') && mirrors.ngefilm) {
       orderedKeys.push('ngefilm');
     }
     for (const k of PROVIDER_PRIORITY) {

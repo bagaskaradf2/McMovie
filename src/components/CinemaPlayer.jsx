@@ -668,17 +668,17 @@ export default function CinemaPlayer({
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        startFragPrefetch: true,
-        maxBufferLength: 20,
-        maxMaxBufferLength: 40,
+        startFragPrefetch: false,
+        maxBufferLength: 12,
+        maxMaxBufferLength: 24,
         backBufferLength: 30,
         maxBufferHole: 0.5,
         startLevel: -1,
         manifestLoadingTimeOut: 14000,
         levelLoadingTimeOut: 12000,
-        fragLoadingTimeOut: 14000,
-        fragLoadingMaxRetry: 1,
-        fragLoadingRetryDelay: 400,
+        fragLoadingTimeOut: 25000,
+        fragLoadingMaxRetry: 2,
+        fragLoadingRetryDelay: 500,
       });
       hlsRef.current = hls;
       hls.loadSource(srcUrl);
