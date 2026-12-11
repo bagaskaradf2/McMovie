@@ -62,15 +62,16 @@ function streamScore(s) {
     return s.priorityScore || 135;
   }
   if (s.provider === 'vixsrc') return 125;
-  if (s.provider === 'wgfilm21' && /_h\/master\.m3u8/i.test(s.url)) return 185;
-  if (s.provider === 'wgfilm21') return 170;
   if (s.host === 'voe.sx' && s.type === 'mp4') return 5;
   if (s.host === 'voe.sx' && s.type === 'hls') return 145;
   let score = s.type === 'hls' ? 100 : 10;
   if (/premilkyway|radiantgroveproduction/i.test(s.url)) {
-    score += 55;
+    score += 65;
+  } else if (s.provider === 'wgfilm21') {
+    // WGFilm21 (1036p) stays in Sumber list, but after fast premilkyway/voe-hls because acek-cdn throttles >25s/seg
+    score += 20;
   } else if (/\/hls2\/|acek-cdn|dramiyos-cdn/i.test(s.url)) {
-    score += 40;
+    score += 35;
   } else if (/\/stream\//i.test(s.url)) {
     score -= 10;
   }
