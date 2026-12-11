@@ -398,13 +398,13 @@ async function verifyHlsPlayable(stream) {
   let sr = await fetch(segUrl, {
     method: 'HEAD',
     headers: hdr,
-    signal: AbortSignal.timeout(1600),
+    signal: AbortSignal.timeout(3500),
   });
   if (sr.status === 405 || sr.status === 501) {
     sr = await fetch(segUrl, {
       method: 'GET',
       headers: { ...hdr, Range: 'bytes=0-63' },
-      signal: AbortSignal.timeout(1600),
+      signal: AbortSignal.timeout(3500),
     });
   }
   return sr.ok || sr.status === 206 ? stream : null;
