@@ -62,11 +62,13 @@ function streamScore(s) {
     return s.priorityScore || 135;
   }
   if (s.provider === 'vixsrc') return 125;
-  if (s.host === 'voe.sx' && s.type === 'mp4') return 165;
-  if (s.host === 'voe.sx' && s.type === 'hls') return 145;
+  if (s.host === 'voe.sx' && s.type === 'mp4') return 5;
+  if (s.host === 'voe.sx' && s.type === 'hls') return 130;
   let score = s.type === 'hls' ? 100 : 10;
-  if (/\/hls2\/|acek-cdn|dramiyos-cdn|premilkyway|radiantgroveproduction/i.test(s.url)) {
-    score += 50;
+  if (/premilkyway|radiantgroveproduction/i.test(s.url)) {
+    score += 55;
+  } else if (/\/hls2\/|acek-cdn|dramiyos-cdn/i.test(s.url)) {
+    score += 40;
   } else if (/\/stream\//i.test(s.url)) {
     score -= 10;
   }
@@ -690,6 +692,8 @@ export async function GET(request) {
     const streams = [];
 
     for (const s of rawStreams) {
+      // VOE direct MP4 is IP-locked to the extracting Lambda IP and exceeds Vercel's 4.5MB proxy limit
+      if (s.host === 'voe.sx' && s.type === 'mp4') continue;
       const phKey = `${s.provider}|${s.host}|${s.type || 'hls'}`;
       if (seenProviderHost.has(phKey)) continue;
       seenProviderHost.add(phKey);
