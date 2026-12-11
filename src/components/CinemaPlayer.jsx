@@ -81,14 +81,11 @@ function cleanCueHtmlText(raw) {
 }
 
 const WATERMARK_CUE_REGEX =
-  /\b(subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|diterjemahkan\s*oleh|subtitles?\s*by|sync\s*(?:and|&)\s*corrected\s*by|follow\s*(?:ig|instagram|twitter|tiktok))\b/i;
+  /\b(indoxxi|idfl|subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|sleepy_?boy|drafeir|mie\s*(?:goreng\s*)?cakalang|galank87|battosai212|dennyhajime|fuj69film|diterjemahkan\s*oleh|terjemahan\s*subtitel|subtitles?\s*(?:by|presented\s*by|oleh)|subbed\s*by|resync\s*by|sync\s*(?:and|&)\s*corrected\s*by|iklan(?:kan)?\s*produk|dukung\s*kami|support\s*dengan\s*like|anggota\s*vip|follow\s*(?:ig|instagram|twitter|tiktok))\b/i;
 
-function isWatermarkCue(text, startSec) {
+function isWatermarkCue(text) {
   if (!text) return true;
-  if (WATERMARK_CUE_REGEX.test(text) && (startSec < 60 || text.length < 120)) {
-    return true;
-  }
-  return false;
+  return WATERMARK_CUE_REGEX.test(text);
 }
 
 function computeSpeechAlignment(idCues, enCues) {
@@ -190,7 +187,7 @@ function parseSubtitleCues(rawText) {
       }
       if (start !== null && end !== null && end > start) {
         const cleaned = cleanCueHtmlText(buf.join('\n'));
-        if (cleaned && !isWatermarkCue(cleaned, start)) {
+        if (cleaned && !isWatermarkCue(cleaned)) {
           cues.push({ start, end, text: cleaned });
         }
       }
@@ -475,6 +472,9 @@ export default function CinemaPlayer({
     if (!sub?.url) {
       setActiveCues([]);
       return;
+    }
+    if (typeof sub.autoOffsetSec === 'number') {
+      setAutoSubOffset(sub.autoOffsetSec);
     }
     let cancelled = false;
     const controller = new AbortController();

@@ -4,8 +4,8 @@
  * Protected by HMAC-SHA256 signatures, strict IP/DNS/redirect SSRF defense, origin-restricted CORS,
  * sliding-window rate limiting, and non-document media Content-Type enforcement.
  */
-import zlib from 'node:zlib';
 import { extractDirectMediaFromHost } from './_cloudxCore.js';
+import { extractSubFromZipBuffer, stripWatermarksToVtt } from './_subtitleSync.js';
 import {
   evaluateCors,
   checkRateLimit,
@@ -226,81 +226,7 @@ function rewriteM3u8Manifest(manifestText, baseUrl, ref, emb, origin = '') {
 }
 
 function convertSrtToVtt(srtText) {
-  const clean = (srtText || '')
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n/g, '\n')
-    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
-  return clean.startsWith('WEBVTT') ? clean : `WEBVTT\n\n${clean}`;
-}
-
-function decodeSubtitleBuffer(buf) {
-  if (!buf || buf.length === 0) return '';
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-    return buf.subarray(2).toString('utf16le');
-  }
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
-    const swapped = Buffer.allocUnsafe(buf.length - 2);
-    for (let i = 2; i + 1 < buf.length; i += 2) {
-      swapped[i - 2] = buf[i + 1];
-      swapped[i - 1] = buf[i];
-    }
-    return swapped.toString('utf16le');
-  }
-  return buf.toString('utf8');
-}
-
-function extractSubFromZipBuffer(buf) {
-  if (!buf || buf.length < 22) return null;
-  // Pass 1: Local file headers when compressed size is populated
-  let offset = 0;
-  while (offset + 30 <= buf.length) {
-    if (buf.readUInt32LE(offset) !== 0x04034b50) break;
-    const flags = buf.readUInt16LE(offset + 6);
-    const method = buf.readUInt16LE(offset + 8);
-    const compSize = buf.readUInt32LE(offset + 18);
-    const nameLen = buf.readUInt16LE(offset + 26);
-    const extraLen = buf.readUInt16LE(offset + 28);
-    if ((flags & 0x08) !== 0 || compSize === 0xffffffff) break;
-    const fileName = buf.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
-    const dataStart = offset + 30 + nameLen + extraLen;
-    if (dataStart + compSize > buf.length) break;
-    const rawData = buf.subarray(dataStart, dataStart + compSize);
-    if (/\.(vtt|srt)$/i.test(fileName) && !/__MACOSX/i.test(fileName)) {
-      const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
-      if (out) return { fileName, text: decodeSubtitleBuffer(out) };
-    }
-    offset = dataStart + compSize;
-  }
-
-  // Pass 2: Central directory scan (handles data-descriptor ZIPs)
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) {
-    if (buf.readUInt32LE(i) !== 0x06054b50) continue;
-    let cdOff = buf.readUInt32LE(i + 16);
-    const total = buf.readUInt16LE(i + 10);
-    for (let e = 0; e < total && cdOff + 46 <= buf.length; e++) {
-      if (buf.readUInt32LE(cdOff) !== 0x02014b50) break;
-      const method = buf.readUInt16LE(cdOff + 10);
-      const compSize = buf.readUInt32LE(cdOff + 20);
-      const nameLen = buf.readUInt16LE(cdOff + 28);
-      const extraLen = buf.readUInt16LE(cdOff + 30);
-      const commentLen = buf.readUInt16LE(cdOff + 32);
-      const localOff = buf.readUInt32LE(cdOff + 42);
-      const fileName = buf.subarray(cdOff + 46, cdOff + 46 + nameLen).toString('utf8');
-      if (/\.(vtt|srt)$/i.test(fileName) && !/__MACOSX/i.test(fileName) && localOff + 30 <= buf.length) {
-        const lNameLen = buf.readUInt16LE(localOff + 26);
-        const lExtraLen = buf.readUInt16LE(localOff + 28);
-        const dataStart = localOff + 30 + lNameLen + lExtraLen;
-        if (dataStart + compSize <= buf.length) {
-          const rawData = buf.subarray(dataStart, dataStart + compSize);
-          const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
-          if (out) return { fileName, text: decodeSubtitleBuffer(out) };
-        }
-      }
-      cdOff += 46 + nameLen + extraLen + commentLen;
-    }
-    break;
-  }
-  return null;
+  return stripWatermarksToVtt(srtText);
 }
 
 export async function OPTIONS(request) {
@@ -517,10 +443,7 @@ export async function GET(request) {
 
     if (isSubtitleUrl) {
       const subText = await readTextBounded(upstream, 5 * 1024 * 1024);
-      const vttBody =
-        /\.srt(\?|$)/i.test(finalUrl) || !subText.trim().startsWith('WEBVTT')
-          ? convertSrtToVtt(subText)
-          : subText;
+      const vttBody = convertSrtToVtt(subText);
 
       return new Response(vttBody, {
         status: 200,

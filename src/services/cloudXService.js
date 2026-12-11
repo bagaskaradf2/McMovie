@@ -352,6 +352,10 @@ export const CloudXService = {
     const customMatch = raw.match(/^cx_([a-z0-9]+)_(\d{4})_([a-z0-9-]+)$/i);
     if (customMatch) {
       const [, prov, yr, slug] = customMatch;
+      const curatedBySlug = CURATED_SPECIAL_EDITIONS.find((ed) => ed.id.endsWith(`_${slug}`));
+      if (curatedBySlug) {
+        return { ...curatedBySlug, id: raw, provider: prov };
+      }
       const reconstructedTitle = slug
         .split('-')
         .filter(Boolean)

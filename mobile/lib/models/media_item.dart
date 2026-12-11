@@ -59,11 +59,13 @@ class SubtitleItem {
   final String label;
   final String url;
   final String lang;
+  final double autoOffsetSec;
 
   const SubtitleItem({
     required this.label,
     required this.url,
     required this.lang,
+    this.autoOffsetSec = 0.0,
   });
 }
 

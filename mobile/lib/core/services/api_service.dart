@@ -1235,6 +1235,7 @@ class ApiService {
             label: (sub['label'] ?? sub['lang'] ?? 'Indonesia').toString(),
             url: subUrl,
             lang: (sub['lang'] ?? 'id').toString(),
+            autoOffsetSec: double.tryParse((sub['autoOffsetSec'] ?? '0').toString()) ?? 0.0,
           ));
         }
       }

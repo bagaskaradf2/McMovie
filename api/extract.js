@@ -6,6 +6,7 @@
  */
 import crypto from 'node:crypto';
 import { getCloudXMirrors, PROVIDER_PRIORITY, extractFromProvider } from './_cloudxCore.js';
+import { verifyAndRankSubtitles } from './_subtitleSync.js';
 import {
   evaluateCors,
   checkRateLimit,
@@ -654,14 +655,21 @@ export async function GET(request) {
       }
     }
 
+    const rawSubCandidates = [];
     for (const gsub of [...graniteSubs, ...extraSubs]) {
       if (!gsub.url || seenSubUrls.has(gsub.url)) continue;
       seenSubUrls.add(gsub.url);
+      rawSubCandidates.push(gsub);
+    }
+
+    const verifiedExternalSubs = await verifyAndRankSubtitles(rawSubCandidates);
+    for (const gsub of verifiedExternalSubs) {
       subtitles.push({
         url: signProxyUrl(gsub.url, gsub.referer || ''),
         rawUrl: gsub.url,
         label: gsub.label,
         lang: gsub.lang,
+        autoOffsetSec: gsub.autoOffsetSec || 0,
       });
     }
 

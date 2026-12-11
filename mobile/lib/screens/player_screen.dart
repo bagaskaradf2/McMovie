@@ -59,16 +59,13 @@ String _cleanCueText(String raw) {
 }
 
 final RegExp _watermarkCueRegex = RegExp(
-  r'\b(subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|diterjemahkan\s*oleh|subtitles?\s*by|sync\s*(?:and|&)\s*corrected\s*by|follow\s*(?:ig|instagram|twitter|tiktok))\b',
+  r'\b(indoxxi|idfl|subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|sleepy_?boy|drafeir|mie\s*(?:goreng\s*)?cakalang|galank87|battosai212|dennyhajime|fuj69film|diterjemahkan\s*oleh|terjemahan\s*subtitel|subtitles?\s*(?:by|presented\s*by|oleh)|subbed\s*by|resync\s*by|sync\s*(?:and|&)\s*corrected\s*by|iklan(?:kan)?\s*produk|dukung\s*kami|support\s*dengan\s*like|anggota\s*vip|follow\s*(?:ig|instagram|twitter|tiktok))\b',
   caseSensitive: false,
 );
 
-bool _isWatermarkCue(String text, int startMs) {
+bool _isWatermarkCue(String text) {
   if (text.isEmpty) return true;
-  if (_watermarkCueRegex.hasMatch(text) && (startMs < 60000 || text.length < 120)) {
-    return true;
-  }
-  return false;
+  return _watermarkCueRegex.hasMatch(text);
 }
 
 ({double bestShiftSec, double bestIoU, double zeroIoU}) _computeSpeechAlignment(
@@ -173,7 +170,7 @@ List<_SubtitleCue> _parseSubtitleCues(String rawText) {
       }
       if (startMs != null && endMs != null && endMs > startMs) {
         final cleaned = _cleanCueText(buf.join('\n'));
-        if (cleaned.isNotEmpty && !_isWatermarkCue(cleaned, startMs)) {
+        if (cleaned.isNotEmpty && !_isWatermarkCue(cleaned)) {
           cues.add(_SubtitleCue(startMs: startMs, endMs: endMs, text: cleaned));
         }
       }
@@ -873,6 +870,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final parsed = await _fetchCuesCached(sub.url);
     if (!mounted || subIdx != _activeSubtitleIndex) return;
     setState(() {
+      _autoSubOffsetSec = sub.autoOffsetSec;
       _cues = parsed;
       _activeCueText = _lookupCueText(ctrl?.value.position ?? Duration.zero);
     });
