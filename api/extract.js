@@ -62,6 +62,8 @@ function streamScore(s) {
     return s.priorityScore || 135;
   }
   if (s.provider === 'vixsrc') return 125;
+  if (s.host === 'voe.sx' && s.type === 'mp4') return 165;
+  if (s.host === 'voe.sx' && s.type === 'hls') return 145;
   let score = s.type === 'hls' ? 100 : 10;
   if (/\/hls2\/|acek-cdn|dramiyos-cdn|premilkyway|radiantgroveproduction/i.test(s.url)) {
     score += 50;
@@ -591,6 +593,12 @@ export async function GET(request) {
     if (mappedHint && mirrors[mappedHint]) {
       orderedKeys.push(mappedHint);
     }
+    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax') && !orderedKeys.includes('indomax') && mirrors.indomax) {
+      orderedKeys.push('indomax');
+    }
+    if ((mappedHint === 'ngefilm' || mappedHint === 'indomax') && !orderedKeys.includes('ngefilm') && mirrors.ngefilm) {
+      orderedKeys.push('ngefilm');
+    }
     for (const k of PROVIDER_PRIORITY) {
       if (!orderedKeys.includes(k) && mirrors[k]) {
         orderedKeys.push(k);
@@ -601,8 +609,10 @@ export async function GET(request) {
     const wave2 = orderedKeys.slice(6, 16);
     const params = { title, originalTitle, year, type, season, episode, tmdbId };
 
+    const graceMs = !tmdbId ? 5500 : 2200;
+    const hardCapMs = !tmdbId ? 8500 : 7500;
     const [providerResults, graniteSubs, extraSubs, vixsrcResult, vidrockResult] = await Promise.all([
-      raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
+      raceProvidersWithGrace(wave1, mirrors, params, graceMs, hardCapMs),
       fetchGraniteSubtitles(subLookupTmdbId, type, season, episode),
       fetchExtraIndoSubtitles(subLookupTmdbId, type, season, episode, title || originalTitle),
       extractFromVixSrc(tmdbId, type, season, episode),
@@ -680,7 +690,7 @@ export async function GET(request) {
     const streams = [];
 
     for (const s of rawStreams) {
-      const phKey = `${s.provider}|${s.host}`;
+      const phKey = `${s.provider}|${s.host}|${s.type || 'hls'}`;
       if (seenProviderHost.has(phKey)) continue;
       seenProviderHost.add(phKey);
 
@@ -691,11 +701,16 @@ export async function GET(request) {
       const signedProxy = signProxyUrl(s.url, s.referer || '', s.embedUrl || '', s.origin || '');
 
       const requiresProxy =
-        Boolean(s.forceProxy) || /tnmr\.org|\/stream\/|latencywriter-uplink\.com/i.test(s.url);
+        Boolean(s.forceProxy) ||
+        /tnmr\.org|\/stream\//i.test(s.url) ||
+        (/latencywriter-uplink\.com/i.test(s.url) && s.type !== 'mp4');
 
       streams.push({
         id: `${s.provider}_${s.host}_${streams.length}`,
-        label: `${pLabel} HD ${num}`,
+        label:
+          s.host === 'voe.sx' && s.type === 'mp4'
+            ? `${pLabel} Direct HD`
+            : `${pLabel} HD ${num}`,
         url: requiresProxy ? signedProxy : s.url,
         proxyUrl: signedProxy,
         embedUrl: s.embedUrl || '',
