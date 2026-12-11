@@ -344,7 +344,7 @@ export async function GET(request) {
     }
 
     const isStreamPath = /\/stream\//i.test(parsedTarget.pathname);
-    const fetchOnce = (href, timeoutMs = 8500) =>
+    const fetchOnce = (href, timeoutMs = 18000) =>
       safeFetch(
         href,
         {
@@ -358,7 +358,7 @@ export async function GET(request) {
     let upstream = null;
     let firstErr = null;
     try {
-      upstream = await fetchOnce(activeTarget.href, embParam && isStreamPath ? 3800 : 8500);
+      upstream = await fetchOnce(activeTarget.href, embParam && isStreamPath ? 4500 : 18000);
     } catch (err) {
       firstErr = err;
     }
