@@ -80,6 +80,92 @@ function cleanCueHtmlText(raw) {
     .trim();
 }
 
+const WATERMARK_CUE_REGEX =
+  /\b(subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|diterjemahkan\s*oleh|subtitles?\s*by|sync\s*(?:and|&)\s*corrected\s*by|follow\s*(?:ig|instagram|twitter|tiktok))\b/i;
+
+function isWatermarkCue(text, startSec) {
+  if (!text) return true;
+  if (WATERMARK_CUE_REGEX.test(text) && (startSec < 60 || text.length < 120)) {
+    return true;
+  }
+  return false;
+}
+
+function computeSpeechAlignment(idCues, enCues) {
+  if (!Array.isArray(idCues) || !Array.isArray(enCues) || idCues.length < 45 || enCues.length < 45) {
+    return { bestShiftSec: 0, bestIoU: 0, zeroIoU: 0 };
+  }
+  const maxSec = Math.max(idCues[idCues.length - 1].end, enCues[enCues.length - 1].end);
+  const bins = Math.min(44000, Math.ceil(maxSec * 2) + 120);
+  if (bins < 200) return { bestShiftSec: 0, bestIoU: 0, zeroIoU: 0 };
+
+  const idArr = new Uint8Array(bins);
+  const enArr = new Uint8Array(bins);
+
+  for (let k = 0; k < idCues.length; k++) {
+    const c = idCues[k];
+    if (c.start < 40 || c.end - c.start > 18) continue;
+    const s = Math.max(0, Math.floor(c.start * 2));
+    const e = Math.min(bins - 1, Math.ceil(c.end * 2));
+    for (let i = s; i <= e; i++) idArr[i] = 1;
+  }
+
+  for (let k = 0; k < enCues.length; k++) {
+    const c = enCues[k];
+    if (c.start < 40 || c.end - c.start > 18) continue;
+    const s = Math.max(0, Math.floor(c.start * 2));
+    const e = Math.min(bins - 1, Math.ceil(c.end * 2));
+    for (let i = s; i <= e; i++) enArr[i] = 1;
+  }
+
+  const evalShift = (sb, step) => {
+    let inter = 0;
+    let union = 0;
+    const start = Math.max(80, -sb);
+    const end = Math.min(bins - 80, bins - sb);
+    for (let i = start; i < end; i += step) {
+      const a = idArr[i];
+      const b = enArr[i + sb];
+      if (a | b) {
+        union += 1;
+        if (a & b) inter += 1;
+      }
+    }
+    return union > 0 ? inter / union : 0;
+  };
+
+  const zeroIoU = evalShift(0, 2);
+  let bestSb = 0;
+  let bestIoU = zeroIoU;
+
+  // Coarse scan -30s..+30s in 0.5s bins
+  for (let sb = -60; sb <= 60; sb++) {
+    const score = evalShift(sb, 3);
+    if (score > bestIoU) {
+      bestIoU = score;
+      bestSb = sb;
+    }
+  }
+
+  // Fine refine around bestSb at full 0.5s resolution
+  let refinedSb = bestSb;
+  let refinedIoU = evalShift(bestSb, 1);
+  const exactZeroIoU = evalShift(0, 1);
+  for (let sb = Math.max(-60, bestSb - 3); sb <= Math.min(60, bestSb + 3); sb++) {
+    const score = evalShift(sb, 1);
+    if (score > refinedIoU) {
+      refinedIoU = score;
+      refinedSb = sb;
+    }
+  }
+
+  return {
+    bestShiftSec: refinedSb / 2,
+    bestIoU: refinedIoU,
+    zeroIoU: exactZeroIoU,
+  };
+}
+
 function parseSubtitleCues(rawText) {
   const normalized = convertSrtToVttClient(rawText);
   const lines = normalized.split(/\r?\n/);
@@ -104,7 +190,9 @@ function parseSubtitleCues(rawText) {
       }
       if (start !== null && end !== null && end > start) {
         const cleaned = cleanCueHtmlText(buf.join('\n'));
-        if (cleaned) cues.push({ start, end, text: cleaned });
+        if (cleaned && !isWatermarkCue(cleaned, start)) {
+          cues.push({ start, end, text: cleaned });
+        }
       }
     } else {
       i += 1;
@@ -256,8 +344,12 @@ export default function CinemaPlayer({
   const uploadedBlobUrlsRef = useRef([]);
   const subDragRef = useRef(null);
   const userDisabledSubRef = useRef(false);
+  const userManualSubPickRef = useRef(false);
+  const parsedSubCacheRef = useRef(new Map());
 
   const [prefs, setPrefs] = useState(() => StorageService.getPlayerPrefs());
+  const [manualSubOffset, setManualSubOffset] = useState(0);
+  const [autoSubOffset, setAutoSubOffset] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -330,13 +422,22 @@ export default function CinemaPlayer({
     };
   }, []);
 
+  // Reset per-session subtitle offsets & manual overrides when navigating to a new title or episode
+  useEffect(() => {
+    userManualSubPickRef.current = false;
+    userDisabledSubRef.current = false;
+    parsedSubCacheRef.current.clear();
+    setManualSubOffset(0);
+    setAutoSubOffset(0);
+  }, [title, currentSeason, currentEpisode]);
+
   // Sync activeSubIndex when extracted subtitles arrive (prefer Indonesian track)
   useEffect(() => {
     if (allSubtitles.length === 0) {
       setActiveSubIndex(-1);
       return;
     }
-    if (userDisabledSubRef.current) return;
+    if (userDisabledSubRef.current || userManualSubPickRef.current) return;
     const indoIdx = allSubtitles.findIndex(
       (s) => s.lang === 'id' || /indo/i.test(String(s.label || ''))
     );
@@ -356,6 +457,18 @@ export default function CinemaPlayer({
     }
   }, [activeSubIndex, allSubtitles, activeStreamIndex]);
 
+  const fetchParsedCuesCached = useCallback(async (url, signal) => {
+    if (!url) return [];
+    const cache = parsedSubCacheRef.current;
+    if (cache.has(url)) return cache.get(url);
+    const res = await fetch(url, { signal });
+    if (!res.ok) return [];
+    const text = await res.text();
+    const parsed = text ? parseSubtitleCues(text) : [];
+    cache.set(url, parsed);
+    return parsed;
+  }, []);
+
   // Load and parse active subtitle file into timed cues for instant offset sync & positioning
   useEffect(() => {
     const sub = activeSubIndex >= 0 ? allSubtitles[activeSubIndex] : null;
@@ -365,12 +478,9 @@ export default function CinemaPlayer({
     }
     let cancelled = false;
     const controller = new AbortController();
-    fetch(sub.url, { signal: controller.signal })
-      .then((res) => (res.ok ? res.text() : ''))
-      .then((text) => {
-        if (!cancelled) {
-          setActiveCues(text ? parseSubtitleCues(text) : []);
-        }
+    fetchParsedCuesCached(sub.url, controller.signal)
+      .then((cues) => {
+        if (!cancelled) setActiveCues(cues);
       })
       .catch(() => {
         if (!cancelled) setActiveCues([]);
@@ -379,7 +489,106 @@ export default function CinemaPlayer({
       cancelled = true;
       controller.abort();
     };
-  }, [activeSubIndex, allSubtitles]);
+  }, [activeSubIndex, allSubtitles, fetchParsedCuesCached]);
+
+  // Automatic Indonesian Subtitle Verification & Speech-Timing Alignment Engine
+  // Rejects partial clips / CAM rips / Extended-cut mismatches and auto-aligns studio bumper offsets.
+  useEffect(() => {
+    if (userDisabledSubRef.current || userManualSubPickRef.current) return;
+    if (subtitles.length === 0) return;
+
+    const indoIndices = [];
+    let engRefUrl = '';
+    subtitles.forEach((s, idx) => {
+      if ((s.lang === 'id' || /indo/i.test(String(s.label || ''))) && s.url && indoIndices.length < 5) {
+        indoIndices.push(idx);
+      } else if (!engRefUrl && s.lang === 'en' && s.url) {
+        engRefUrl = s.url;
+      }
+    });
+    if (indoIndices.length === 0) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const durBucket = duration >= 900 ? Math.round(duration) : 0;
+
+    (async () => {
+      try {
+        const [indoCueLists, rawEnCues] = await Promise.all([
+          Promise.all(
+            indoIndices.map((i) => fetchParsedCuesCached(subtitles[i].url, controller.signal).catch(() => []))
+          ),
+          engRefUrl ? fetchParsedCuesCached(engRefUrl, controller.signal).catch(() => []) : Promise.resolve([]),
+        ]);
+        if (cancelled || userDisabledSubRef.current || userManualSubPickRef.current) return;
+
+        const enLast = rawEnCues.length > 0 ? rawEnCues[rawEnCues.length - 1].end : 0;
+        const enValidForStream =
+          rawEnCues.length >= 50 &&
+          (durBucket === 0 || (enLast >= durBucket * 0.58 && enLast <= durBucket + 35));
+        const enCues = enValidForStream ? rawEnCues : [];
+
+        let bestTrackIdx = indoIndices[0];
+        let bestScore = -9999;
+        let bestAutoShift = 0;
+
+        for (let k = 0; k < indoIndices.length; k++) {
+          const trackIdx = indoIndices[k];
+          const cues = indoCueLists[k];
+          if (!cues || cues.length === 0) continue;
+
+          const lastEnd = cues[cues.length - 1].end;
+          let trackScore = -k * 0.02; // slight tie-breaker toward higher-ranked server release
+          let candidateShift = 0;
+
+          if (durBucket >= 900) {
+            // Full movie / episode duration known: reject clips (< 45 cues or < 58% duration) & extended cuts (> duration + 35s)
+            if (cues.length < 45 || lastEnd < durBucket * 0.58) {
+              trackScore -= 500;
+            } else if (lastEnd > durBucket + 35) {
+              trackScore -= 300;
+            } else {
+              const coverage = Math.min(1, lastEnd / Math.max(durBucket * 0.94, 1));
+              trackScore += coverage * 0.35;
+            }
+          } else if (cues.length < 35) {
+            // Even before video metadata duration loads, never stay on a 19-cue trailer/clip track
+            trackScore -= 400;
+          }
+
+          if (enCues.length >= 50 && cues.length >= 45) {
+            const align = computeSpeechAlignment(cues, enCues);
+            trackScore += align.bestIoU * 2.0 - Math.abs(align.bestShiftSec) * 0.002;
+            if (
+              Math.abs(align.bestShiftSec) >= 0.5 &&
+              align.bestIoU >= 0.68 &&
+              align.bestIoU - align.zeroIoU >= 0.06
+            ) {
+              candidateShift = align.bestShiftSec;
+            }
+          }
+
+          if (trackScore > bestScore) {
+            bestScore = trackScore;
+            bestTrackIdx = trackIdx;
+            bestAutoShift = candidateShift;
+          }
+        }
+
+        if (!cancelled && bestScore > -200) {
+          setActiveSubIndex((prev) => (prev !== bestTrackIdx ? bestTrackIdx : prev));
+          setAutoSubOffset(Math.round(bestAutoShift * 10) / 10);
+        }
+      } catch {
+        // Ignore abort / network errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [subtitles, duration >= 900 ? Math.round(duration / 30) : 0, fetchParsedCuesCached]);
 
   // Reset dismissed skip segments whenever fetched segment list changes
   useEffect(() => {
@@ -984,9 +1193,14 @@ export default function CinemaPlayer({
     return found ? found.css : SUB_FONT_OPTIONS[0].css;
   }, [prefs.subFont]);
 
+  const effectiveSubOffset = useMemo(
+    () => Math.round((autoSubOffset + manualSubOffset) * 10) / 10,
+    [autoSubOffset, manualSubOffset]
+  );
+
   const activeCueText = useMemo(() => {
     if (activeSubIndex < 0 || activeCues.length === 0) return '';
-    const t = currentTime - (prefs.subOffset || 0);
+    const t = currentTime - effectiveSubOffset;
     const hits = [];
     for (let i = 0; i < activeCues.length; i++) {
       const c = activeCues[i];
@@ -997,7 +1211,7 @@ export default function CinemaPlayer({
       }
     }
     return hits.join('\n');
-  }, [activeSubIndex, activeCues, currentTime, prefs.subOffset]);
+  }, [activeSubIndex, activeCues, currentTime, effectiveSubOffset]);
 
   const handleSubPointerDown = (e) => {
     e.stopPropagation();
@@ -2073,6 +2287,9 @@ export default function CinemaPlayer({
                           key={sub.url || idx}
                           onClick={() => {
                             userDisabledSubRef.current = false;
+                            userManualSubPickRef.current = true;
+                            setAutoSubOffset(0);
+                            setManualSubOffset(0);
                             setActiveSubIndex(idx);
                           }}
                           className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left ${
@@ -2164,32 +2381,40 @@ export default function CinemaPlayer({
                     {/* Timing Sync (Pas-kan ke Adegan) */}
                     <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/[0.08] space-y-2">
                       <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                        <span>Sinkronisasi Waktu</span>
+                        <span>
+                          Sinkronisasi Waktu{autoSubOffset !== 0 ? ' (Auto)' : ''}
+                        </span>
                         <button
-                          onClick={() => updatePref({ subOffset: 0 })}
+                          onClick={() => {
+                            setAutoSubOffset(0);
+                            setManualSubOffset(0);
+                          }}
                           className="text-white font-semibold tabular-nums hover:underline"
                           title="Reset sinkronisasi"
                         >
-                          {(prefs.subOffset || 0) > 0 ? `+${prefs.subOffset}s` : `${prefs.subOffset || 0}s`}
+                          {effectiveSubOffset > 0 ? `+${effectiveSubOffset}s` : `${effectiveSubOffset}s`}
                         </button>
                       </div>
                       <div className="grid grid-cols-5 gap-1">
                         {[
+                          { label: '-2s', delta: -2.0 },
                           { label: '-0.5s', delta: -0.5 },
-                          { label: '-0.1s', delta: -0.1 },
                           { label: 'Reset', delta: 0, reset: true },
-                          { label: '+0.1s', delta: 0.1 },
                           { label: '+0.5s', delta: 0.5 },
+                          { label: '+2s', delta: 2.0 },
                         ].map((btn) => (
                           <button
                             key={btn.label}
-                            onClick={() =>
-                              updatePref({
-                                subOffset: btn.reset
-                                  ? 0
-                                  : Math.min(15, Math.max(-15, Math.round(((prefs.subOffset || 0) + btn.delta) * 10) / 10)),
-                              })
-                            }
+                            onClick={() => {
+                              if (btn.reset) {
+                                setAutoSubOffset(0);
+                                setManualSubOffset(0);
+                              } else {
+                                setManualSubOffset((prev) =>
+                                  Math.min(60, Math.max(-60, Math.round((prev + btn.delta) * 10) / 10))
+                                );
+                              }
+                            }}
                             className="py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-zinc-200"
                           >
                             {btn.label}

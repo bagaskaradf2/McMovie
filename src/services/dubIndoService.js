@@ -710,14 +710,59 @@ export const DubIndoService = {
 
   async searchDubIndo(query) {
     if (!query || !query.trim()) return [];
-    const q = query.toLowerCase().trim();
+    const q = query
+      .toLowerCase()
+      .replace(/\b(encore|extended|imax|remastered|sub\s*indo|dub\s*indo)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!q) return [];
     const [movies, series] = await Promise.all([
       this.getTopMovies(1000),
       this.getSeries(),
     ]);
 
-    const matchedMovies = movies.filter(m => (m.title || '').toLowerCase().includes(q));
-    const matchedSeries = series.filter(s => (s.title || '').toLowerCase().includes(q));
+    const editLeq1 = (a, b) => {
+      if (a === b) return true;
+      if (Math.abs(a.length - b.length) > 1) return false;
+      let i = 0;
+      let j = 0;
+      let d = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) {
+          i += 1;
+          j += 1;
+        } else {
+          d += 1;
+          if (d > 1) return false;
+          if (a.length > b.length) i += 1;
+          else if (b.length > a.length) j += 1;
+          else {
+            i += 1;
+            j += 1;
+          }
+        }
+      }
+      if (i < a.length || j < b.length) d += 1;
+      return d <= 1;
+    };
+
+    const qTokens = q.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+    const matchesItem = (titleRaw) => {
+      const t = (titleRaw || '').toLowerCase();
+      if (t.includes(q)) return true;
+      if (qTokens.length === 0) return false;
+      const tTokens = t.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+      let hits = 0;
+      for (const qt of qTokens) {
+        if (tTokens.some((tt) => tt.includes(qt) || (qt.length >= 5 && tt.length >= 5 && editLeq1(qt, tt)))) {
+          hits += 1;
+        }
+      }
+      return hits === qTokens.length;
+    };
+
+    const matchedMovies = movies.filter((m) => matchesItem(m.title));
+    const matchedSeries = series.filter((s) => matchesItem(s.title));
 
     return [...matchedMovies, ...matchedSeries];
   },

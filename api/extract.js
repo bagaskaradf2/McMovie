@@ -131,7 +131,42 @@ async function fetchImdbId(tmdbId, type) {
   }
 }
 
-async function fetchOpenSubtitlesV3(imdbId, type, season, episode) {
+const SUB_CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const JUNK_CLIP_SUB_REGEX = /\b(trailer|teaser|film[_\s.-]*clip|promo|featurette|interview|sample)\b/i;
+const CAM_SUB_REGEX =
+  /\b(cam|hdcam|camrip|hd-cam|ts|hdts|tsrip|hd-ts|telesync|tc|hdtc|telecine|dvdscr|screener|workprint|korsub)\b/i;
+const CLEAN_REL_SUB_REGEX =
+  /\b(bluray|blu-ray|bdrip|brrip|remux|web-dl|webdl|webrip|amzn|nf|netflix|dsnp|disney|atvp|hmax|hbo|yts|yify|flux|ntb|galaxyrg|pahe|rarbg|psa)\b/i;
+const ALT_CUT_SUB_REGEX =
+  /\b(extended|director'?s?\s*cut|unrated|ultimate\s*(?:cut|edition)|special\s*edition|the\s*more\s*fun\s*stuff|redux)\b/i;
+
+function scoreOpenSubtitleEntry(entry, type, wantsAltCut) {
+  const metaText = `${entry.subtitleFileName || ''} ${entry.movieReleaseName || ''} ${entry.releaseFormat || ''} ${entry.releaseOther || ''}`;
+  if (JUNK_CLIP_SUB_REGEX.test(metaText)) return -9999;
+
+  let score = 0;
+  if (CLEAN_REL_SUB_REGEX.test(metaText)) score += 75;
+  if (CAM_SUB_REGEX.test(metaText)) score -= 220;
+  if (!wantsAltCut && ALT_CUT_SUB_REGEX.test(metaText)) score -= 95;
+
+  const fps = Number(entry.fpsMilli) || 0;
+  if (fps === 23976 || fps === 24000) {
+    score += 25;
+  } else if (type === 'movie' && fps === 25000) {
+    score -= 35;
+  } else if (type === 'movie' && (fps === 29970 || fps === 30000)) {
+    score -= 50;
+  }
+
+  const enc = String(entry.SubEncoding || '').toUpperCase();
+  if (enc === 'UTF-8') score += 15;
+  else if (enc && enc !== 'ASCII') score -= 45;
+
+  return score;
+}
+
+async function fetchOpenSubtitlesV3(imdbId, type, season, episode, title = '') {
   if (!imdbId) return [];
   try {
     const endpoint =
@@ -139,30 +174,42 @@ async function fetchOpenSubtitlesV3(imdbId, type, season, episode) {
         ? `https://opensubtitles-v3.strem.io/subtitles/series/${imdbId}:${season}:${episode}.json`
         : `https://opensubtitles-v3.strem.io/subtitles/movie/${imdbId}.json`;
     const res = await fetch(endpoint, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(3500),
+      headers: { 'User-Agent': SUB_CHROME_UA },
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return [];
     const data = await res.json();
     const list = Array.isArray(data?.subtitles) ? data.subtitles : [];
-    const indo = list.filter((s) => /^(ind|id|in)$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 3);
-    const eng = list.filter((s) => /^eng?$/i.test(String(s?.lang || '').trim()) && typeof s.url === 'string').slice(0, 1);
+    const wantsAltCut = ALT_CUT_SUB_REGEX.test(title);
+
+    const scoreAndSort = (langRegex) =>
+      list
+        .filter((s) => langRegex.test(String(s?.lang || '').trim()) && typeof s.url === 'string')
+        .map((s, idx) => ({ entry: s, score: scoreOpenSubtitleEntry(s, type, wantsAltCut), idx }))
+        .filter((x) => x.score > -1000)
+        .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+
+    const indoRanked = scoreAndSort(/^(ind|id|in)$/i).slice(0, 3);
+    const engRanked = scoreAndSort(/^eng?$/i).slice(0, 1);
 
     const out = [];
-    indo.forEach((s, idx) => {
+    indoRanked.forEach(({ entry, score }, idx) => {
+      const tag = score >= 80 ? 'BluRay/WEB-DL' : 'OpenSubtitles';
       out.push({
-        url: s.url,
-        label: idx === 0 ? 'Indonesia (OpenSubtitles)' : `Indonesia (OpenSubtitles ${idx + 1})`,
+        url: entry.url,
+        label: idx === 0 ? `Indonesia (${tag})` : `Indonesia (${tag} ${idx + 1})`,
         lang: 'id',
         referer: '',
+        syncScore: score,
       });
     });
-    if (eng[0]) {
+    if (engRanked[0]) {
       out.push({
-        url: eng[0].url,
-        label: 'English (OpenSubtitles)',
+        url: engRanked[0].entry.url,
+        label: 'English (Reference)',
         lang: 'en',
         referer: '',
+        syncScore: engRanked[0].score,
       });
     }
     return out;
@@ -171,57 +218,85 @@ async function fetchOpenSubtitlesV3(imdbId, type, season, episode) {
   }
 }
 
-async function fetchYifyIndoSubtitles(imdbId, type) {
+async function fetchYifyIndoSubtitles(imdbId, type, title = '') {
   if (!imdbId || type === 'tv') return [];
   try {
     const pageRes = await fetch(`https://yifysubtitles.ch/movie-imdb/${imdbId}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(3500),
+      headers: {
+        'User-Agent': SUB_CHROME_UA,
+        Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        Referer: 'https://yifysubtitles.ch/',
+      },
+      signal: AbortSignal.timeout(4200),
     });
     if (!pageRes.ok) return [];
     const html = await pageRes.text();
-    const indoRows = [...html.matchAll(/<tr[\s\S]*?<\/tr>/gi)].filter((m) => /Indonesian/i.test(m[0]));
-    const detailPaths = indoRows
-      .map((m) => m[0].match(/href="(\/subtitles\/[^"]+)"/i)?.[1])
-      .filter(Boolean)
-      .slice(0, 2);
+    const wantsAltCut = ALT_CUT_SUB_REGEX.test(title);
 
-    const out = [];
-    await Promise.all(
-      detailPaths.map(async (p, idx) => {
-        try {
-          const dRes = await fetch(`https://yifysubtitles.ch${p}`, {
-            headers: { 'User-Agent': 'Mozilla/5.0', Referer: `https://yifysubtitles.ch/movie-imdb/${imdbId}` },
-            signal: AbortSignal.timeout(3000),
-          });
-          if (!dRes.ok) return;
-          const dHtml = await dRes.text();
-          const dlPath = dHtml.match(/href="(\/subtitle\/[^"]+\.zip)"/i)?.[1];
-          if (!dlPath) return;
-          out.push({
-            url: `https://yifysubtitles.ch${dlPath}`,
-            label: idx === 0 ? 'Indonesia (YIFY)' : `Indonesia (YIFY ${idx + 1})`,
-            lang: 'id',
-            referer: 'https://yifysubtitles.ch/',
-          });
-        } catch {}
+    const candidates = [...html.matchAll(/<tr[\s\S]*?<\/tr>/gi)]
+      .filter((m) => /Indonesian/i.test(m[0]))
+      .map((m, idx) => {
+        const block = m[0];
+        const detailPath = block.match(/href=["'](\/subtitles\/[^"']+)["']/i)?.[1] || '';
+        if (!detailPath) return null;
+        const rating = parseInt(
+          block.match(/class=["'][^"']*rating-cell[^"']*["'][\s\S]*?<span[^>]*>(-?\d+)<\/span>/i)?.[1] || '0',
+          10
+        );
+        const relText =
+          block
+            .match(/<a[^>]*href=["']\/subtitles\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)?.[1]
+            ?.replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim() || '';
+        if (JUNK_CLIP_SUB_REGEX.test(relText)) return null;
+
+        let score = Math.min(Math.max(Number.isFinite(rating) ? rating : 0, -10), 40) * 2 + 30;
+        if (CLEAN_REL_SUB_REGEX.test(relText)) score += 65;
+        if (CAM_SUB_REGEX.test(relText)) score -= 220;
+        if (!wantsAltCut && ALT_CUT_SUB_REGEX.test(relText)) score -= 95;
+
+        const zipPath = `${detailPath.replace(/^\/subtitles\//i, '/subtitle/')}.zip`;
+        return { zipPath, score, idx };
       })
-    );
+      .filter(Boolean)
+      .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+
+    const seenZips = new Set();
+    const out = [];
+    for (const cand of candidates) {
+      if (seenZips.has(cand.zipPath)) continue;
+      seenZips.add(cand.zipPath);
+      const num = out.length + 1;
+      out.push({
+        url: `https://yifysubtitles.ch${cand.zipPath}`,
+        label: num === 1 ? 'Indonesia (YIFY BluRay/WEB)' : `Indonesia (YIFY ${num})`,
+        lang: 'id',
+        referer: 'https://yifysubtitles.ch/',
+        syncScore: cand.score,
+      });
+      if (out.length >= 3) break;
+    }
     return out;
   } catch {
     return [];
   }
 }
 
-async function fetchExtraIndoSubtitles(tmdbId, type, season, episode) {
+async function fetchExtraIndoSubtitles(tmdbId, type, season, episode, title = '') {
   if (!tmdbId) return [];
   const imdbId = await fetchImdbId(tmdbId, type);
   if (!imdbId) return [];
   const [osSubs, yifySubs] = await Promise.all([
-    fetchOpenSubtitlesV3(imdbId, type, season, episode),
-    fetchYifyIndoSubtitles(imdbId, type),
+    fetchOpenSubtitlesV3(imdbId, type, season, episode, title),
+    fetchYifyIndoSubtitles(imdbId, type, title),
   ]);
-  return [...yifySubs, ...osSubs];
+  const merged = [...yifySubs, ...osSubs];
+  merged.sort((a, b) => {
+    if (a.lang !== b.lang) return a.lang === 'id' ? -1 : 1;
+    return (b.syncScore || 0) - (a.syncScore || 0);
+  });
+  return merged;
 }
 
 async function extractFromVixSrc(tmdbId, type, season, episode) {
@@ -481,6 +556,8 @@ export async function GET(request) {
     const episode = clampInt(reqUrl.searchParams.get('episode'), 1, 2000, 1);
     const rawTmdb = (reqUrl.searchParams.get('tmdbId') || '').trim();
     const tmdbId = /^\d{1,10}$/.test(rawTmdb) ? rawTmdb : '';
+    const rawSubTmdb = (reqUrl.searchParams.get('subTmdbId') || '').trim();
+    const subLookupTmdbId = tmdbId || (/^\d{1,10}$/.test(rawSubTmdb) ? rawSubTmdb : '');
     const rawHint = (reqUrl.searchParams.get('provider') || '').toLowerCase().trim();
     const hintProvider = /^[a-z0-9]{1,20}$/.test(rawHint) ? rawHint : '';
     const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
@@ -525,8 +602,8 @@ export async function GET(request) {
 
     const [providerResults, graniteSubs, extraSubs, vixsrcResult, vidrockResult] = await Promise.all([
       raceProvidersWithGrace(wave1, mirrors, params, 2200, 7500),
-      fetchGraniteSubtitles(tmdbId, type, season, episode),
-      fetchExtraIndoSubtitles(tmdbId, type, season, episode),
+      fetchGraniteSubtitles(subLookupTmdbId, type, season, episode),
+      fetchExtraIndoSubtitles(subLookupTmdbId, type, season, episode, title || originalTitle),
       extractFromVixSrc(tmdbId, type, season, episode),
       extractFromVidrock(tmdbId, type, season, episode),
     ]);

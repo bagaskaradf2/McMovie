@@ -77,6 +77,7 @@ class IntroWindow {
 class MediaItem {
   final String id;
   final String? tmdbId;
+  final String? subTmdbId;
   final String title;
   final String originalTitle;
   final String mediaType; // 'movie' | 'tv'
@@ -101,6 +102,7 @@ class MediaItem {
   const MediaItem({
     required this.id,
     this.tmdbId,
+    this.subTmdbId,
     required this.title,
     this.originalTitle = '',
     this.mediaType = 'movie',

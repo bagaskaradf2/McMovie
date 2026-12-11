@@ -193,6 +193,22 @@ function convertSrtToVtt(srtText) {
   return clean.startsWith('WEBVTT') ? clean : `WEBVTT\n\n${clean}`;
 }
 
+function decodeSubtitleBuffer(buf) {
+  if (!buf || buf.length === 0) return '';
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return buf.subarray(2).toString('utf16le');
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.allocUnsafe(buf.length - 2);
+    for (let i = 2; i + 1 < buf.length; i += 2) {
+      swapped[i - 2] = buf[i + 1];
+      swapped[i - 1] = buf[i];
+    }
+    return swapped.toString('utf16le');
+  }
+  return buf.toString('utf8');
+}
+
 function extractSubFromZipBuffer(buf) {
   if (!buf || buf.length < 22) return null;
   // Pass 1: Local file headers when compressed size is populated
@@ -211,7 +227,7 @@ function extractSubFromZipBuffer(buf) {
     const rawData = buf.subarray(dataStart, dataStart + compSize);
     if (/\.(vtt|srt)$/i.test(fileName) && !/__MACOSX/i.test(fileName)) {
       const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
-      if (out) return { fileName, text: out.toString('utf8') };
+      if (out) return { fileName, text: decodeSubtitleBuffer(out) };
     }
     offset = dataStart + compSize;
   }
@@ -237,7 +253,7 @@ function extractSubFromZipBuffer(buf) {
         if (dataStart + compSize <= buf.length) {
           const rawData = buf.subarray(dataStart, dataStart + compSize);
           const out = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
-          if (out) return { fileName, text: out.toString('utf8') };
+          if (out) return { fileName, text: decodeSubtitleBuffer(out) };
         }
       }
       cdOff += 46 + nameLen + extraLen + commentLen;

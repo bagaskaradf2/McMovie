@@ -105,6 +105,10 @@ const BLOCKED_EMBED_HOSTS = [
 ];
 
 const KNOWN_DIRECT_VIDEO_HOSTS = [
+  'peytonepre',
+  'smoothpre',
+  'voe.sx',
+  'juliaeachsomeone',
   'morencius',
   'movearnpre',
   'vidhide',
@@ -145,6 +149,7 @@ const STREAMHG_LEGACY_HOSTS = [
 ];
 
 const EARNVIDS_LEGACY_HOSTS = [
+  'morencius.com',
   'movearnpre.com',
   'mivalyo.com',
   'dingtezuni.com',
@@ -152,7 +157,6 @@ const EARNVIDS_LEGACY_HOSTS = [
   'dhtpre.com',
   'callistanise.com',
   'dinisglows.com',
-  'smoothpre.com',
   'dintezuvio.com',
   'ryderjet.com',
   'vidhidepre.com',
@@ -315,7 +319,7 @@ function normalizeEmbedHostUrl(rawUrl) {
     }
 
     if (EARNVIDS_LEGACY_HOSTS.some((d) => host === d || host.endsWith(`.${d}`))) {
-      parsed.hostname = 'morencius.com';
+      parsed.hostname = 'peytonepre.com';
       parsed.pathname = parsed.pathname.replace(/^\/(d|download|file|f|embed)\//, '/v/');
       return parsed.toString();
     }
@@ -355,7 +359,7 @@ async function verifyHlsPlayable(stream) {
   const hdr = { 'User-Agent': USER_AGENT, Referer: stream.referer, ...(origin ? { Origin: origin } : {}) };
   const pr = await fetch(stream.url, {
     headers: hdr,
-    signal: AbortSignal.timeout(1800),
+    signal: AbortSignal.timeout(2600),
   });
   if (!pr.ok) return null;
 
@@ -366,6 +370,10 @@ async function verifyHlsPlayable(stream) {
   const lines = masterText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   if (lines.length === 0) return null;
 
+  if (/latencywriter-uplink\.com/i.test(stream.url) && /#EXT-X-STREAM-INF/i.test(masterText)) {
+    return stream;
+  }
+
   let mediaText = masterText;
   let mediaBaseUrl = pr.url || stream.url;
   const firstEntry = lines[0];
@@ -374,7 +382,7 @@ async function verifyHlsPlayable(stream) {
     const childUrl = new URL(firstEntry, mediaBaseUrl).href;
     const cr = await fetch(childUrl, {
       headers: hdr,
-      signal: AbortSignal.timeout(1800),
+      signal: AbortSignal.timeout(4000),
     });
     if (!cr.ok) return null;
     mediaText = await cr.text();
@@ -402,17 +410,52 @@ async function verifyHlsPlayable(stream) {
   return sr.ok || sr.status === 206 ? stream : null;
 }
 
+function decodeVoePayload(html) {
+  const jsonTag = (html || '').match(/<script[^>]*type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/i)?.[1];
+  if (!jsonTag) return null;
+  try {
+    const arr = JSON.parse(jsonTag.trim());
+    const raw = Array.isArray(arr) ? arr[0] : null;
+    if (typeof raw !== 'string' || raw.length < 16) return null;
+    const rot13 = raw.replace(/[a-zA-Z]/g, (c) => {
+      const base = c <= 'Z' ? 65 : 97;
+      return String.fromCharCode(((c.charCodeAt(0) - base + 13) % 26) + base);
+    });
+    const stripped = rot13.replace(/@\$|\^\^|~@|%\?|\*~|!!|#&/g, '');
+    const b1 = Buffer.from(stripped, 'base64').toString('utf8');
+    const shifted = [...b1].map((ch) => String.fromCharCode(ch.charCodeAt(0) - 3)).reverse().join('');
+    const decoded = JSON.parse(Buffer.from(shifted, 'base64').toString('utf8'));
+    return decoded && typeof decoded === 'object' ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Fetches an embed/host page, unpacks Dean Edwards P.A.C.K.E.R scripts, and extracts .m3u8 / .mp4 / .vtt.
+ * Fetches an embed/host page, unpacks Dean Edwards P.A.C.K.E.R scripts (and VOE JSON payloads), and extracts .m3u8 / .mp4 / .vtt.
  */
 export async function extractDirectMediaFromHost(rawEmbedUrl, referer, { skipVerify = false } = {}) {
   const normalizedUrl = normalizeEmbedHostUrl(rawEmbedUrl);
   if (!normalizedUrl) return { streams: [], subtitles: [] };
 
   try {
-    const res = await fetchText(normalizedUrl, { referer, timeoutMs: 4000 });
+    let res = await fetchText(normalizedUrl, { referer, timeoutMs: 4200 });
     if (!res.text || res.status >= 400) {
       return { streams: [], subtitles: [] };
+    }
+
+    // Follow single client-side JS location redirect used by VOE (e.g. voe.sx -> juliaeachsomeone.com/e/...)
+    const jsRedirectMatch =
+      res.text.length < 2500 &&
+      res.text.match(/window\.location\.href\s*=\s*['"](https?:\/\/[^'"]+\/e\/[^'"]+)['"]/i);
+    if (jsRedirectMatch) {
+      const redirectedTarget = normalizeEmbedHostUrl(jsRedirectMatch[1]);
+      if (redirectedTarget) {
+        const nextRes = await fetchText(redirectedTarget, { referer: normalizedUrl, timeoutMs: 4200 });
+        if (nextRes.text && nextRes.status < 400) {
+          res = nextRes;
+        }
+      }
     }
 
     const finalUrl = res.url || normalizedUrl;
@@ -440,7 +483,18 @@ export async function extractDirectMediaFromHost(rawEmbedUrl, referer, { skipVer
       }
     };
 
-    // 1. Parse `var links = {...}` JSON used by Earnvids / VidHide / Morencius / ImaxStreams
+    // 0. VOE JSON payload support (voe.sx / rotated VOE delivery domains)
+    const voeData = decodeVoePayload(res.text);
+    if (voeData) {
+      if (typeof voeData.source === 'string' && voeData.source.includes('.m3u8')) {
+        addStream(voeData.source, 'hls');
+      }
+      if (typeof voeData.direct_access_url === 'string' && voeData.direct_access_url.startsWith('http')) {
+        addStream(voeData.direct_access_url, 'mp4');
+      }
+    }
+
+    // 1. Parse `var links = {...}` JSON used by Earnvids / VidHide / Peytonepre / ImaxStreams
     const linksMatch = corpus.match(/var\s+links\s*=\s*(\{[\s\S]*?\});/);
     if (linksMatch) {
       try {
@@ -460,10 +514,10 @@ export async function extractDirectMediaFromHost(rawEmbedUrl, referer, { skipVer
       addStream(m[1], 'hls');
     }
 
-    // 3. Fallback regex for quoted direct .mp4 URLs (ignore ad/preview/thumb/locker assets)
+    // 3. Fallback regex for quoted direct .mp4 URLs (ignore ad/preview/thumb/locker/decoy assets)
     for (const m of corpus.matchAll(/["'](https?:\/\/[^"'\s<>\\]+\.mp4[^"'\s<>\\]*)["']/gi)) {
       const candidate = m[1];
-      if (!/google|doubleclick|ads|preview|thumb|blank|sample|multiup\.io|mirrored\.to|1fichier|dailyuploads|mediafire|mega\.nz|krakenfiles|pixeldrain|\/download\//i.test(candidate)) {
+      if (!/google|doubleclick|ads|preview|thumb|blank|sample|test-videos\.co\.uk|big_?buck_?bunny|multiup\.io|mirrored\.to|1fichier|dailyuploads|mediafire|mega\.nz|krakenfiles|pixeldrain|\/download\//i.test(candidate)) {
         addStream(candidate, 'mp4');
       }
     }
@@ -739,8 +793,19 @@ export function parseSearchArticles(html, baseUrl) {
       const resolved = new URL(decodeHtmlEntities(titleAnchor[1]), baseUrl).href;
       const url = rewriteStaleMirrorHost(resolved, baseUrl);
       const title = stripTags(titleAnchor[2]).replace(/^Permalink\s*(?:to|ke)\s*:\s*/i, '');
+      const imgMatch =
+        block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["'](https?:\/\/[^"']+)["']/i) ||
+        block.match(/<img[^>]+src=["'](\/[^"']+)["']/i);
+      let poster = '';
+      if (imgMatch?.[1]) {
+        try {
+          poster = new URL(decodeHtmlEntities(imgMatch[1]), baseUrl).href;
+        } catch {
+          poster = '';
+        }
+      }
       if (title && url.startsWith('http')) {
-        results.push({ title, url });
+        results.push({ title, url, poster });
       }
     } catch {
       // Ignore invalid anchor URLs
@@ -751,7 +816,7 @@ export function parseSearchArticles(html, baseUrl) {
 
 function collectIframesFromHtml(html, baseUrl) {
   const urls = [];
-  const iframeRegex = /<iframe[^>]+(?:data-litespeed-src|data-src|src)="([^"]+)"/gi;
+  const iframeRegex = /<iframe[^>]+(?:data-litespeed-src|data-src|src)=["']([^"']+)["']/gi;
   let m;
   while ((m = iframeRegex.exec(html || '')) !== null) {
     try {
@@ -989,14 +1054,16 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
       const hasKnownDirectOnPage = initialIframes.some(isKnownDirectHostUrl);
 
       // 1. Collect player tabs FIRST so direct video embeds take top priority
-      const ajaxPostMatch = pageRes.text.match(/id="muvipro_player_content_id"[^>]*data-id="(\d+)"/i);
-      if (ajaxPostMatch) {
-        const postId = ajaxPostMatch[1];
-        const tabIds = [...pageRes.text.matchAll(/<div[^>]*\btab-content-ajax\b[^>]*>/gi)]
-          .map((m) => m[0].match(/\bid="([^"]+)"/i)?.[1])
-          .filter(Boolean)
-          .slice(0, hasKnownDirectOnPage ? 6 : 8);
+      const ajaxPostMatch = pageRes.text.match(/id=["']muvipro_player_content_id["'][^>]*data-id=["'](\d+)["']/i);
+      const tabIds = ajaxPostMatch
+        ? [...pageRes.text.matchAll(/<div[^>]*\btab-content-ajax\b[^>]*>/gi)]
+            .map((m) => m[0].match(/\bid=["']([^"']+)["']/i)?.[1])
+            .filter(Boolean)
+            .slice(0, hasKnownDirectOnPage ? 6 : 8)
+        : [];
 
+      if (ajaxPostMatch && tabIds.length > 0) {
+        const postId = ajaxPostMatch[1];
         await Promise.all(
           tabIds.map(async (tabId) => {
             try {
@@ -1017,10 +1084,10 @@ export async function extractFromProvider(providerKey, baseUrl, params) {
         );
       } else {
         const playerTabs = new Set();
-        for (const m of pageRes.text.matchAll(/href="([^"]*\?player=\d+[^"]*)"/gi)) {
+        for (const m of pageRes.text.matchAll(/href=["']([^"']*\?player=\d+[^"']*)["']/gi)) {
           try {
-            const tabUrl = new URL(decodeHtmlEntities(m[1]), activeBaseUrl).href;
-            if (tabUrl !== activeBaseUrl) playerTabs.add(tabUrl);
+            const resolvedTab = rewriteStaleMirrorHost(new URL(decodeHtmlEntities(m[1]), activeBaseUrl).href, activeBaseUrl);
+            if (resolvedTab !== activeBaseUrl) playerTabs.add(resolvedTab);
           } catch {
             // Ignore malformed tab link
           }

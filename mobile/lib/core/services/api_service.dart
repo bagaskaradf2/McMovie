@@ -433,7 +433,25 @@ class ApiService {
     final res = await Future.wait(futures);
     final list = res.whereType<MediaItem>().toList();
     list.sort((a, b) => b.releaseDate.compareTo(a.releaseDate));
-    return list;
+    const endgameEncore = MediaItem(
+      id: 'cx_indomax_2026_avengers-endgame-encore',
+      tmdbId: null,
+      subTmdbId: '299534',
+      title: 'Avengers: Endgame Encore',
+      originalTitle: 'Avengers: Endgame Encore',
+      mediaType: 'movie',
+      overview:
+          'Avengers: Endgame Encore (2026) — Edisi rilis ulang bioskop September 2026 berdurasi 185 menit dengan tambahan adegan eksklusif menuju Avengers: Doomsday.',
+      posterUrl: '${AppConstants.tmdbImageBase}/w500/jtDv3lCnST0fZRvdYFwR5CVwK2x.jpg',
+      backdropUrl: '${AppConstants.tmdbImageBase}/w1280/7RyHsO4yDXtBv1zUU3mTpHeQ0d5.jpg',
+      releaseDate: '2026-09-23',
+      rating: 8.4,
+      badge: 'Encore 2026',
+      provider: 'indomax',
+      runtimeMinutes: 185,
+      genres: ['Action', 'Adventure', 'Sci-Fi'],
+    );
+    return [endgameEncore, ...list];
   }
 
   static Future<MediaItem?> getDetails(String id, String mediaType) async {
@@ -732,26 +750,161 @@ class ApiService {
     }
   }
 
+  static bool _editDistLeq1(String a, String b) {
+    if (a == b) return true;
+    if ((a.length - b.length).abs() > 1) return false;
+    int i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a.codeUnitAt(i) == b.codeUnitAt(j)) {
+        i++;
+        j++;
+      } else {
+        edits++;
+        if (edits > 1) return false;
+        if (a.length > b.length) {
+          i++;
+        } else if (b.length > a.length) {
+          j++;
+        } else {
+          i++;
+          j++;
+        }
+      }
+    }
+    if (i < a.length || j < b.length) edits++;
+    return edits <= 1;
+  }
+
+  static bool _fuzzyMatches(String title, String query) {
+    final hay = title.toLowerCase();
+    final q = query
+        .toLowerCase()
+        .replaceAll(
+          RegExp(r'\b(encore|extended|imax|remastered|sub\s*indo|dub\s*indo)\b'),
+          ' ',
+        )
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (q.isEmpty) return false;
+    if (hay.contains(q)) return true;
+    final qTokens = q
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final tTokens = hay
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (qTokens.isEmpty || tTokens.isEmpty) return false;
+    int hits = 0;
+    for (final qt in qTokens) {
+      if (tTokens.any(
+        (tt) => tt.contains(qt) || (qt.length >= 5 && tt.length >= 5 && _editDistLeq1(qt, tt)),
+      )) {
+        hits++;
+      }
+    }
+    return hits == qTokens.length;
+  }
+
+  static Future<List<MediaItem>> _searchLiveCloudX(String query) async {
+    try {
+      final uri = Uri.parse('${AppConstants.baseApiUrl}/api/cloudx-search')
+          .replace(queryParameters: {'q': query});
+      final res = await http
+          .get(uri, headers: AppConstants.apiHeaders)
+          .timeout(const Duration(seconds: 7));
+      if (res.statusCode != 200) return [];
+      final data = jsonDecode(res.body);
+      final items = (data is Map ? (data['items'] ?? []) : []) as List;
+      return items.whereType<Map<String, dynamic>>().map((raw) {
+        final poster = (raw['poster_path'] ?? raw['poster'] ?? '').toString();
+        final backdrop = (raw['backdrop_path'] ?? poster).toString();
+        final fullPoster = poster.startsWith('http')
+            ? poster
+            : (poster.startsWith('/') ? '${AppConstants.tmdbImageBase}/w500$poster' : '');
+        final fullBackdrop = backdrop.startsWith('http')
+            ? backdrop
+            : (backdrop.startsWith('/') ? '${AppConstants.tmdbImageBase}/w1280$backdrop' : fullPoster);
+        final isCustom = raw['isCustomEdition'] == true;
+        return MediaItem(
+          id: (raw['id'] ?? raw['title']).toString(),
+          tmdbId: isCustom ? null : raw['tmdbId']?.toString(),
+          subTmdbId: raw['baseTmdbId']?.toString(),
+          title: (raw['title'] ?? '').toString(),
+          originalTitle: (raw['original_title'] ?? raw['title'] ?? '').toString(),
+          mediaType: raw['media_type'] == 'tv' ? 'tv' : 'movie',
+          overview: (raw['overview'] ?? '').toString(),
+          posterUrl: fullPoster,
+          backdropUrl: fullBackdrop,
+          releaseDate: (raw['release_date'] ?? raw['year'] ?? '').toString(),
+          rating: double.tryParse((raw['vote_average'] ?? '8.0').toString()) ?? 8.0,
+          badge: (raw['badge'] ?? 'Sub Indo').toString(),
+          provider: (raw['provider'] ?? 'indomax').toString(),
+        );
+      }).where((m) => m.title.isNotEmpty && m.posterUrl.isNotEmpty).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   static Future<List<MediaItem>> searchAll(String query) async {
     final q = query.trim();
     if (q.isEmpty) return [];
     final results = await Future.wait([
       _tmdbGet('/search/multi', {'query': q, 'language': 'en-US'}),
       getDubIndoList(),
+      _searchLiveCloudX(q),
     ]);
 
-    final tmdbData = results[0] as Map<String, dynamic>?;
+    var tmdbData = results[0] as Map<String, dynamic>?;
     final dubAll = results[1] as List<MediaItem>;
-    final ql = q.toLowerCase();
-    final dubMatches = dubAll.where((d) => d.title.toLowerCase().contains(ql)).take(12).toList();
+    final liveCx = results[2] as List<MediaItem>;
 
-    final tmdbItems = ((tmdbData?['results'] as List?) ?? [])
-        .whereType<Map<String, dynamic>>()
-        .where((r) => (r['media_type'] == 'movie' || r['media_type'] == 'tv') && _isCleanTmdbItem(r, allowUnreleased: true))
-        .map((r) => MediaItem.fromTmdbJson(r))
-        .toList();
+    List<MediaItem> parseTmdb(Map<String, dynamic>? d) {
+      return ((d?['results'] as List?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .where((r) =>
+              (r['media_type'] == 'movie' || r['media_type'] == 'tv') &&
+              _isCleanTmdbItem(r, allowUnreleased: true))
+          .map((r) => MediaItem.fromTmdbJson(r))
+          .toList();
+    }
 
-    return [...dubMatches, ...tmdbItems];
+    var tmdbItems = parseTmdb(tmdbData);
+    if (tmdbItems.isEmpty) {
+      final stripped = q
+          .replaceAll(
+            RegExp(r'\b(encore|extended|imax|remastered|sub\s*indo|dub\s*indo)\b', caseSensitive: false),
+            ' ',
+          )
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      final firstWord = stripped.split(' ').first;
+      final fbQuery = stripped.isNotEmpty && stripped.toLowerCase() != q.toLowerCase()
+          ? stripped
+          : (firstWord.length >= 3 ? firstWord : '');
+      if (fbQuery.isNotEmpty) {
+        final fbData = await _tmdbGet('/search/multi', {'query': fbQuery, 'language': 'en-US'});
+        tmdbItems = parseTmdb(fbData);
+      }
+    }
+
+    final dubMatches = dubAll.where((d) => _fuzzyMatches(d.title, q)).take(16).toList();
+
+    final seenSub = <String>{};
+    final subOut = <MediaItem>[];
+    for (final item in [...liveCx, ...tmdbItems]) {
+      final key =
+          '${item.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')}_${item.year}';
+      if (seenSub.add(key)) {
+        subOut.add(item);
+      }
+    }
+
+    return [...dubMatches, ...subOut];
   }
 
   static String _decryptVidrockToken(String rawB64Url) {
@@ -1042,6 +1195,8 @@ class ApiService {
         if (item.year.isNotEmpty) 'year': item.year,
         'type': item.isSeries ? 'tv' : 'movie',
         if (item.tmdbId != null && RegExp(r'^\d+$').hasMatch(item.tmdbId!)) 'tmdbId': item.tmdbId!,
+        if (item.subTmdbId != null && RegExp(r'^\d+$').hasMatch(item.subTmdbId!))
+          'subTmdbId': item.subTmdbId!,
         if (item.isSeries) ...{'season': '$season', 'episode': '$episode'},
         if (item.provider.isNotEmpty && item.provider != 'tmdb') 'provider': item.provider,
       };

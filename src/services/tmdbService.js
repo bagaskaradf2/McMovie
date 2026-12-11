@@ -212,7 +212,30 @@ export const TmdbService = {
     );
 
     const seen = new Set();
-    const mcu = [];
+    const mcu = [
+      {
+        id: 'cx_indomax_2026_avengers-endgame-encore',
+        tmdbId: null,
+        baseTmdbId: 299534,
+        isCustomEdition: true,
+        isMcu: true,
+        isLatestUpload: true,
+        media_type: 'movie',
+        title: 'Avengers: Endgame Encore',
+        original_title: 'Avengers: Endgame Encore',
+        poster_path: '/jtDv3lCnST0fZRvdYFwR5CVwK2x.jpg',
+        backdrop_path: '/7RyHsO4yDXtBv1zUU3mTpHeQ0d5.jpg',
+        vote_average: 8.4,
+        release_date: '2026-09-23',
+        year: '2026',
+        runtime: 185,
+        overview:
+          'Avengers: Endgame Encore (2026) — Edisi rilis ulang bioskop September 2026 berdurasi 185 menit dengan tambahan adegan eksklusif menuju Avengers: Doomsday.',
+        provider: 'indomax',
+        badge: 'Encore 2026',
+        isDubIndo: false,
+      },
+    ];
 
     for (const data of pages) {
       for (const raw of data?.results || []) {
@@ -582,15 +605,43 @@ export const TmdbService = {
 
   async searchMulti(query, page = 1) {
     if (!query || !query.trim()) return [];
+    const cleanQ = query.trim();
+    const filterValid = (res) =>
+      (res?.results || [])
+        .filter((item) => item.media_type === 'movie' || item.media_type === 'tv')
+        .filter((item) => isCleanMediaItem(item, { allowUnreleased: true }));
+
     const data = await tmdbFetch('/search/multi', {
-      query: query.trim(),
+      query: cleanQ,
       language: 'en-US',
       page,
       include_adult: false,
     });
-    return (data?.results || [])
-      .filter((item) => item.media_type === 'movie' || item.media_type === 'tv')
-      .filter((item) => isCleanMediaItem(item, { allowUnreleased: true }));
+    const primary = filterValid(data);
+    if (primary.length > 0) return primary;
+
+    // Typo / edition recovery (e.g. "AVENGERS ENGAME ENCORE" -> "Avengers Encore" / "Avengers")
+    const stripped = cleanQ
+      .replace(/\b(encore|extended|director'?s?\s*cut|imax|remastered|sub\s*indo|dub\s*indo)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const words = stripped.split(' ').filter(Boolean);
+    const fallbacks = [];
+    if (stripped && stripped.toLowerCase() !== cleanQ.toLowerCase()) fallbacks.push(stripped);
+    if (words.length >= 2) fallbacks.push(words[0]);
+
+    for (const fb of fallbacks) {
+      if (fb.length < 3) continue;
+      const fbData = await tmdbFetch('/search/multi', {
+        query: fb,
+        language: 'en-US',
+        page: 1,
+        include_adult: false,
+      });
+      const fbList = filterValid(fbData);
+      if (fbList.length > 0) return fbList;
+    }
+    return [];
   },
 
   async getDetails(id, mediaType = 'movie') {

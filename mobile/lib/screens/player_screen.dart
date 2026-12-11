@@ -58,6 +58,93 @@ String _cleanCueText(String raw) {
       .trim();
 }
 
+final RegExp _watermarkCueRegex = RegExp(
+  r'\b(subscene\.com|opensubtitles\.org|yifysubtitles|lebah\s*ganteng|pein\s*akatsuki|kresna|diterjemahkan\s*oleh|subtitles?\s*by|sync\s*(?:and|&)\s*corrected\s*by|follow\s*(?:ig|instagram|twitter|tiktok))\b',
+  caseSensitive: false,
+);
+
+bool _isWatermarkCue(String text, int startMs) {
+  if (text.isEmpty) return true;
+  if (_watermarkCueRegex.hasMatch(text) && (startMs < 60000 || text.length < 120)) {
+    return true;
+  }
+  return false;
+}
+
+({double bestShiftSec, double bestIoU, double zeroIoU}) _computeSpeechAlignment(
+  List<_SubtitleCue> idCues,
+  List<_SubtitleCue> enCues,
+) {
+  if (idCues.length < 45 || enCues.length < 45) {
+    return (bestShiftSec: 0.0, bestIoU: 0.0, zeroIoU: 0.0);
+  }
+  final maxMs = idCues.last.endMs > enCues.last.endMs ? idCues.last.endMs : enCues.last.endMs;
+  final bins = ((maxMs / 500).ceil() + 120).clamp(200, 44000);
+  final idArr = Uint8List(bins);
+  final enArr = Uint8List(bins);
+
+  for (final c in idCues) {
+    if (c.startMs < 40000 || (c.endMs - c.startMs) > 18000) continue;
+    final s = (c.startMs ~/ 500).clamp(0, bins - 1);
+    final e = ((c.endMs + 499) ~/ 500).clamp(0, bins - 1);
+    for (int i = s; i <= e; i++) {
+      idArr[i] = 1;
+    }
+  }
+  for (final c in enCues) {
+    if (c.startMs < 40000 || (c.endMs - c.startMs) > 18000) continue;
+    final s = (c.startMs ~/ 500).clamp(0, bins - 1);
+    final e = ((c.endMs + 499) ~/ 500).clamp(0, bins - 1);
+    for (int i = s; i <= e; i++) {
+      enArr[i] = 1;
+    }
+  }
+
+  double evalShift(int sb, int step) {
+    int inter = 0, uni = 0;
+    final start = 80 > -sb ? 80 : -sb;
+    final end = (bins - 80) < (bins - sb) ? (bins - 80) : (bins - sb);
+    for (int i = start; i < end; i += step) {
+      final a = idArr[i];
+      final b = enArr[i + sb];
+      if ((a | b) != 0) {
+        uni++;
+        if ((a & b) != 0) inter++;
+      }
+    }
+    return uni > 0 ? inter / uni : 0.0;
+  }
+
+  int bestSb = 0;
+  double bestIoU = evalShift(0, 2);
+  for (int sb = -60; sb <= 60; sb++) {
+    final sc = evalShift(sb, 3);
+    if (sc > bestIoU) {
+      bestIoU = sc;
+      bestSb = sb;
+    }
+  }
+
+  int refinedSb = bestSb;
+  double refinedIoU = evalShift(bestSb, 1);
+  final exactZero = evalShift(0, 1);
+  final lo = (bestSb - 3) < -60 ? -60 : (bestSb - 3);
+  final hi = (bestSb + 3) > 60 ? 60 : (bestSb + 3);
+  for (int sb = lo; sb <= hi; sb++) {
+    final sc = evalShift(sb, 1);
+    if (sc > refinedIoU) {
+      refinedIoU = sc;
+      refinedSb = sb;
+    }
+  }
+
+  return (
+    bestShiftSec: refinedSb / 2.0,
+    bestIoU: refinedIoU,
+    zeroIoU: exactZero,
+  );
+}
+
 List<_SubtitleCue> _parseSubtitleCues(String rawText) {
   final clean = rawText
       .replaceFirst('\uFEFF', '')
@@ -86,7 +173,7 @@ List<_SubtitleCue> _parseSubtitleCues(String rawText) {
       }
       if (startMs != null && endMs != null && endMs > startMs) {
         final cleaned = _cleanCueText(buf.join('\n'));
-        if (cleaned.isNotEmpty) {
+        if (cleaned.isNotEmpty && !_isWatermarkCue(cleaned, startMs)) {
           cues.add(_SubtitleCue(startMs: startMs, endMs: endMs, text: cleaned));
         }
       }
@@ -128,6 +215,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _activeQualityIndex = -1; // -1 = Auto
   bool _switchingQuality = false;
   SubtitlePrefs _subPrefs = const SubtitlePrefs();
+  double _autoSubOffsetSec = 0.0;
+  bool _userPickedSubtitle = false;
+  final Map<String, List<_SubtitleCue>> _parsedSubCache = {};
   List<_SubtitleCue> _cues = [];
   String _activeCueText = '';
   bool _draggingSub = false;
@@ -189,8 +279,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _loadSubtitlePrefs() async {
     final loaded = await StorageService.getSubtitlePrefs();
     if (!mounted) return;
+    // Never carry over a manual offset from a different movie/episode session
     setState(() {
-      _subPrefs = loaded;
+      _subPrefs = loaded.copyWith(offsetSec: 0.0);
       _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
     });
   }
@@ -200,13 +291,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _subPrefs = next;
       _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
     });
-    StorageService.saveSubtitlePrefs(next);
+    // Persist visual styling only (offsetSec is per-session)
+    StorageService.saveSubtitlePrefs(next.copyWith(offsetSec: 0.0));
   }
+
+  double get _effectiveOffsetSec =>
+      ((_autoSubOffsetSec + _subPrefs.offsetSec) * 10).roundToDouble() / 10.0;
 
   String _lookupCueText(Duration position) {
     if (_activeSubtitleIndex < 0 || _cues.isEmpty) return '';
     final shiftedMs =
-        position.inMilliseconds - (_subPrefs.offsetSec * 1000).round();
+        position.inMilliseconds - (_effectiveOffsetSec * 1000).round();
     final hits = <String>[];
     for (final c in _cues) {
       if (shiftedMs >= c.startMs && shiftedMs <= c.endMs) {
@@ -416,6 +511,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       await ctrl.setPlaybackSpeed(_playbackSpeed);
       await _applySubtitleToController(ctrl, _activeSubtitleIndex);
+      unawaited(_autoVerifyAndAlignSubtitles(ctrl.value.duration.inSeconds));
       await ctrl.play();
 
       ctrl.addListener(_onPlayerTick);
@@ -656,9 +752,108 @@ class _PlayerScreenState extends State<PlayerScreen> {
       widget.item.isSeries && _episodes.any((e) => e.episodeNumber == _episode + 1);
 
   void _switchToEpisode(int epNumber) {
-    setState(() => _episode = epNumber);
+    setState(() {
+      _episode = epNumber;
+      _autoSubOffsetSec = 0.0;
+      _userPickedSubtitle = false;
+      _parsedSubCache.clear();
+      _subPrefs = _subPrefs.copyWith(offsetSec: 0.0);
+    });
     _hasSeekedInitial = true;
     _loadAndPlay();
+  }
+
+  Future<List<_SubtitleCue>> _fetchCuesCached(String url) async {
+    final cached = _parsedSubCache[url];
+    if (cached != null) return cached;
+    final txt = await ApiService.fetchVttText(url);
+    final parsed = txt != null && txt.isNotEmpty ? _parseSubtitleCues(txt) : <_SubtitleCue>[];
+    _parsedSubCache[url] = parsed;
+    return parsed;
+  }
+
+  Future<void> _autoVerifyAndAlignSubtitles(int durationSec) async {
+    if (_userPickedSubtitle || _subtitles.isEmpty || _activeSubtitleIndex < 0) return;
+    final indoIndices = <int>[];
+    String? engUrl;
+    for (int i = 0; i < _subtitles.length; i++) {
+      final s = _subtitles[i];
+      if ((s.lang == 'id' || s.label.toLowerCase().contains('indo')) && indoIndices.length < 5) {
+        indoIndices.add(i);
+      } else if (engUrl == null && s.lang == 'en') {
+        engUrl = s.url;
+      }
+    }
+    if (indoIndices.isEmpty) return;
+
+    try {
+      final indoFutures = indoIndices.map((idx) => _fetchCuesCached(_subtitles[idx].url));
+      final engFuture = engUrl != null ? _fetchCuesCached(engUrl) : Future.value(<_SubtitleCue>[]);
+      final results = await Future.wait([Future.wait(indoFutures), engFuture]);
+      if (!mounted || _userPickedSubtitle) return;
+
+      final indoCueLists = results[0] as List<List<_SubtitleCue>>;
+      final rawEn = results[1] as List<_SubtitleCue>;
+      final enLastSec = rawEn.isNotEmpty ? rawEn.last.endMs / 1000.0 : 0.0;
+      final enValid = rawEn.length >= 50 &&
+          (durationSec < 900 || (enLastSec >= durationSec * 0.58 && enLastSec <= durationSec + 35));
+      final enCues = enValid ? rawEn : <_SubtitleCue>[];
+
+      int bestIdx = indoIndices.first;
+      double bestScore = -9999.0;
+      double bestAutoShift = 0.0;
+
+      for (int k = 0; k < indoIndices.length; k++) {
+        final trackIdx = indoIndices[k];
+        final cues = indoCueLists[k];
+        if (cues.isEmpty) continue;
+        final lastEndSec = cues.last.endMs / 1000.0;
+        double score = -k * 0.02;
+        double shift = 0.0;
+
+        if (durationSec >= 900) {
+          if (cues.length < 45 || lastEndSec < durationSec * 0.58) {
+            score -= 500.0;
+          } else if (lastEndSec > durationSec + 35) {
+            score -= 300.0;
+          } else {
+            final cov = (lastEndSec / (durationSec * 0.94)).clamp(0.0, 1.0);
+            score += cov * 0.35;
+          }
+        } else if (cues.length < 35) {
+          score -= 400.0;
+        }
+
+        if (enCues.length >= 50 && cues.length >= 45) {
+          final align = _computeSpeechAlignment(cues, enCues);
+          score += align.bestIoU * 2.0 - align.bestShiftSec.abs() * 0.002;
+          if (align.bestShiftSec.abs() >= 0.5 &&
+              align.bestIoU >= 0.68 &&
+              (align.bestIoU - align.zeroIoU) >= 0.06) {
+            shift = align.bestShiftSec;
+          }
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = trackIdx;
+          bestAutoShift = shift;
+        }
+      }
+
+      if (!mounted || _userPickedSubtitle || bestScore <= -200.0) return;
+      final selectedCues = _parsedSubCache[_subtitles[bestIdx].url] ?? _cues;
+      setState(() {
+        _activeSubtitleIndex = bestIdx;
+        _autoSubOffsetSec = (bestAutoShift * 10).roundToDouble() / 10.0;
+        if (selectedCues.isNotEmpty) {
+          _cues = selectedCues;
+        }
+        _activeCueText = _lookupCueText(_controller?.value.position ?? Duration.zero);
+      });
+    } catch (_) {
+      // Ignore background alignment failure
+    }
   }
 
   Future<void> _applySubtitleToController(VideoPlayerController? ctrl, int subIdx) async {
@@ -675,9 +870,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     final sub = _subtitles[subIdx];
-    final txt = await ApiService.fetchVttText(sub.url);
+    final parsed = await _fetchCuesCached(sub.url);
     if (!mounted || subIdx != _activeSubtitleIndex) return;
-    final parsed = txt != null && txt.isNotEmpty ? _parseSubtitleCues(txt) : <_SubtitleCue>[];
     setState(() {
       _cues = parsed;
       _activeCueText = _lookupCueText(ctrl?.value.position ?? Duration.zero);
@@ -775,7 +969,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                       ),
                       onTap: () {
-                        setState(() => _activeSubtitleIndex = -1);
+                        setState(() {
+                          _userPickedSubtitle = true;
+                          _autoSubOffsetSec = 0.0;
+                          _activeSubtitleIndex = -1;
+                        });
                         setSheetState(() {});
                         _applySubtitleToController(_controller, -1);
                       },
@@ -811,7 +1009,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               ),
                             ),
                             onTap: () {
-                              setState(() => _activeSubtitleIndex = idx);
+                              setState(() {
+                                _userPickedSubtitle = true;
+                                _autoSubOffsetSec = 0.0;
+                                _subPrefs = _subPrefs.copyWith(offsetSec: 0.0);
+                                _activeSubtitleIndex = idx;
+                              });
                               setSheetState(() {});
                               _applySubtitleToController(_controller, idx);
                             },
@@ -961,18 +1164,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Sinkronisasi Waktu',
-                          style: TextStyle(
+                        Text(
+                          _autoSubOffsetSec != 0.0
+                              ? 'Sinkronisasi Waktu (Auto)'
+                              : 'Sinkronisasi Waktu',
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppTheme.textSecondary,
                           ),
                         ),
                         Text(
-                          _subPrefs.offsetSec > 0
-                              ? '+${_subPrefs.offsetSec.toStringAsFixed(1)}s'
-                              : '${_subPrefs.offsetSec.toStringAsFixed(1)}s',
+                          _effectiveOffsetSec > 0
+                              ? '+${_effectiveOffsetSec.toStringAsFixed(1)}s'
+                              : '${_effectiveOffsetSec.toStringAsFixed(1)}s',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -985,11 +1190,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     Row(
                       children: [
                         for (final item in [
+                          ('-2s', -2.0, false),
                           ('-0.5s', -0.5, false),
-                          ('-0.1s', -0.1, false),
                           ('Reset', 0.0, true),
-                          ('+0.1s', 0.1, false),
                           ('+0.5s', 0.5, false),
+                          ('+2s', 2.0, false),
                         ])
                           Expanded(
                             child: Padding(
@@ -997,10 +1202,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(8),
                                 onTap: () {
-                                  final rawNext = item.$3 ? 0.0 : (_subPrefs.offsetSec + item.$2);
-                                  final clamped =
-                                      ((rawNext.clamp(-15.0, 15.0)) * 10).roundToDouble() / 10.0;
-                                  applyPrefs(_subPrefs.copyWith(offsetSec: clamped));
+                                  if (item.$3) {
+                                    _autoSubOffsetSec = 0.0;
+                                    applyPrefs(_subPrefs.copyWith(offsetSec: 0.0));
+                                  } else {
+                                    final rawNext = _subPrefs.offsetSec + item.$2;
+                                    final clamped =
+                                        ((rawNext.clamp(-60.0, 60.0)) * 10).roundToDouble() / 10.0;
+                                    applyPrefs(_subPrefs.copyWith(offsetSec: clamped));
+                                  }
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(vertical: 8),

@@ -152,11 +152,31 @@ export default function WatchPage({
     const { providerHint, cleanId } = parseCloudXId(propId);
 
     async function enrichWithTmdb(baseItem, mediaType) {
-      const tmdbKey = baseItem.tmdbId || (/^\d+$/.test(cleanId) ? cleanId : null);
+      const tmdbKey =
+        baseItem.tmdbId ||
+        baseItem.baseTmdbId ||
+        (!baseItem.isCustomEdition && /^\d+$/.test(cleanId) ? cleanId : null);
       if (!tmdbKey) return baseItem;
       try {
         const tmdbData = await TmdbService.getDetails(tmdbKey, mediaType);
         if (tmdbData) {
+          if (baseItem.isCustomEdition) {
+            return {
+              ...tmdbData,
+              ...baseItem,
+              id: baseItem.id,
+              tmdbId: null,
+              baseTmdbId: tmdbData.id || baseItem.baseTmdbId,
+              title: baseItem.title,
+              original_title: baseItem.original_title || baseItem.title,
+              release_date: baseItem.release_date || tmdbData.release_date,
+              overview: baseItem.overview || tmdbData.overview,
+              credits: tmdbData.credits || baseItem.credits,
+              genres: tmdbData.genres || baseItem.genres,
+              runtime: baseItem.runtime || tmdbData.runtime,
+              similar: tmdbData.similar || baseItem.similar,
+            };
+          }
           return {
             ...tmdbData,
             ...baseItem,
@@ -415,7 +435,10 @@ export default function WatchPage({
       const yearText = relDate ? relDate.slice(0, 4) : (item.year || '');
       const { providerHint, cleanId } = parseCloudXId(item.id || propId);
 
-      const resolvedTmdbId = String(item.tmdbId || cleanId || '');
+      const resolvedTmdbId = item.isCustomEdition
+        ? ''
+        : String(item.tmdbId || (/^\d+$/.test(cleanId) ? cleanId : '') || '');
+      const subTmdbFallback = item.isCustomEdition ? String(item.baseTmdbId || '') : '';
       const qs = new URLSearchParams({
         title: titleText,
         originalTitle: origText,
@@ -425,6 +448,7 @@ export default function WatchPage({
         episode: String(currentEpisode),
         tmdbId: resolvedTmdbId,
       });
+      if (subTmdbFallback) qs.set('subTmdbId', subTmdbFallback);
       const hint = item.provider || providerHint;
       if (hint) qs.set('provider', hint);
       if (extractNonce > 0) qs.set('refresh', '1');

@@ -108,6 +108,82 @@ export const CLOUDX_PROVIDERS = [
 ];
 
 let cachedCloudXCatalog = null;
+const liveCloudXItemCache = new Map();
+
+export const CURATED_SPECIAL_EDITIONS = [
+  {
+    id: 'cx_indomax_2026_avengers-endgame-encore',
+    tmdbId: null,
+    baseTmdbId: 299534,
+    isCustomEdition: true,
+    isMcu: true,
+    isLatestUpload: true,
+    media_type: 'movie',
+    title: 'Avengers: Endgame Encore',
+    original_title: 'Avengers: Endgame Encore',
+    poster_path: '/jtDv3lCnST0fZRvdYFwR5CVwK2x.jpg',
+    backdrop_path: '/7RyHsO4yDXtBv1zUU3mTpHeQ0d5.jpg',
+    vote_average: 8.4,
+    release_date: '2026-09-23',
+    year: '2026',
+    runtime: 185,
+    overview:
+      'Avengers: Endgame Encore (2026) — Edisi rilis ulang bioskop September 2026 berdurasi 185 menit dengan tambahan adegan eksklusif menuju Avengers: Doomsday.',
+    provider: 'indomax',
+    badge: 'Encore 2026',
+    isDubIndo: false,
+  },
+];
+
+for (const ed of CURATED_SPECIAL_EDITIONS) {
+  liveCloudXItemCache.set(ed.id, ed);
+}
+
+function editDistanceLeq1(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+    } else {
+      edits += 1;
+      if (edits > 1) return false;
+      if (a.length > b.length) i += 1;
+      else if (b.length > a.length) j += 1;
+      else {
+        i += 1;
+        j += 1;
+      }
+    }
+  }
+  if (i < a.length || j < b.length) edits += 1;
+  return edits <= 1;
+}
+
+export function matchesFuzzyQuery(text, query) {
+  const hay = String(text || '').toLowerCase();
+  const q = String(query || '').toLowerCase().trim();
+  if (!q) return false;
+  if (hay.includes(q)) return true;
+  const qTokens = q.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const tTokens = hay.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  if (qTokens.length === 0 || tTokens.length === 0) return false;
+  let hits = 0;
+  for (const qt of qTokens) {
+    const matched = tTokens.some(
+      (tt) => tt.includes(qt) || (qt.length >= 5 && tt.length >= 5 && editDistanceLeq1(qt, tt))
+    );
+    if (matched) hits += 1;
+  }
+  return (
+    hits >= Math.max(1, qTokens.length - (qTokens.length >= 3 ? 1 : 0)) &&
+    hits / qTokens.length >= 0.66
+  );
+}
 
 export const CloudXService = {
   /**
@@ -181,25 +257,43 @@ export const CloudXService = {
       }));
     }
 
-    // 3. Search in CloudX Catalog
-    const cloudxItems = await this.getCatalog();
+    // 3. Search in CloudX Catalog (with fuzzy typo-tolerant token match + curated special editions)
+    const cloudxItems = [...CURATED_SPECIAL_EDITIONS, ...(await this.getCatalog())];
     let matchingCloudX = cloudxItems.filter(item => {
-      const title = (item.title || item.original_title || '').toLowerCase();
+      const title = `${item.title || ''} ${item.original_title || ''}`;
       const overview = (item.overview || '').toLowerCase();
-      const matchesText = title.includes(q) || overview.includes(q);
+      const matchesText = matchesFuzzyQuery(title, q) || overview.includes(q);
       if (providerId !== 'all') {
         return matchesText && item.provider === providerId;
       }
       return matchesText;
     });
 
-    // If a specific provider was requested and we got matches, return immediately
+    // Live CloudX mirror search (discovers 2026 theatrical re-releases / special cuts like Endgame Encore)
+    const fetchLiveCloudX = async () => {
+      try {
+        const r = await fetch(`/api/cloudx-search?q=${encodeURIComponent(query.trim())}`);
+        if (!r.ok) return [];
+        const j = await r.json();
+        const items = Array.isArray(j?.items) ? j.items : [];
+        for (const it of items) {
+          if (it?.id) liveCloudXItemCache.set(String(it.id), it);
+        }
+        return providerId === 'all' ? items : items.filter((i) => i.provider === providerId);
+      } catch {
+        return [];
+      }
+    };
+
+    // If a specific provider was requested, combine catalog + live matches
     if (providerId !== 'all') {
-      return matchingCloudX;
+      const liveProv = await fetchLiveCloudX();
+      return [...liveProv, ...matchingCloudX];
     }
 
-    // 4. If providerId is 'all', aggregate MovieBox, Dub Indo, and TMDB
-    const [mbRes, dubRes, tmdbRes] = await Promise.all([
+    // 4. If providerId is 'all', aggregate Live CloudX, MovieBox, Dub Indo, and TMDB
+    const [liveCxRes, mbRes, dubRes, tmdbRes] = await Promise.all([
+      fetchLiveCloudX(),
       MovieBoxService.search(q).catch(() => []),
       DubIndoService.searchDubIndo(q).catch(() => []),
       TmdbService.searchMulti(q).catch(() => [])
@@ -208,7 +302,7 @@ export const CloudXService = {
     const taggedMb = (mbRes || []).map(i => ({ ...i, isDubIndo: Boolean(i.isDubIndo), provider: 'moviebox', badge: 'MovieBox' }));
     const taggedDub = (dubRes || []).map(i => ({ ...i, isDubIndo: true, audioType: 'dub_indo', provider: 'dubindo', badge: 'Dub Indo' }));
     const taggedTmdb = (tmdbRes || []).map(i => ({ ...i, isDubIndo: false, provider: 'sflix', badge: 'Sub Indo' }));
-    const taggedCloudX = matchingCloudX.map(i => ({ ...i, isDubIndo: Boolean(i.isDubIndo) }));
+    const taggedCloudX = [...liveCxRes, ...matchingCloudX].map(i => ({ ...i, isDubIndo: Boolean(i.isDubIndo) }));
 
     // Keep Dub Indo and Non-Dub (Sub Indo / Original) strictly separate during deduplication
     const combined = [
@@ -224,8 +318,9 @@ export const CloudXService = {
     for (const item of combined) {
       if (!item) continue;
       const normKey = (item.title || item.name || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+      const yearPart = item.isCustomEdition ? `_${item.year || (item.release_date || '').slice(0, 4)}` : '';
       const bucket = item.isDubIndo ? 'dub' : 'sub';
-      const dedupeKey = `${bucket}_${normKey}`;
+      const dedupeKey = `${bucket}_${normKey}${yearPart}`;
       if (normKey && !seen.has(dedupeKey)) {
         seen.add(dedupeKey);
         finalResults.push(item);
@@ -239,16 +334,43 @@ export const CloudXService = {
    * Find item detail by ID from CloudX catalog
    */
   async getDetail(id) {
-    const all = await this.getCatalog();
     const raw = String(id || '');
+    if (liveCloudXItemCache.has(raw)) {
+      return liveCloudXItemCache.get(raw);
+    }
+    const all = [...CURATED_SPECIAL_EDITIONS, ...(await this.getCatalog())];
     const stripped = raw.replace(/^cx_[a-z0-9]+_/i, '');
-    return (
-      all.find(
-        (i) =>
-          String(i.id) === raw ||
-          String(i.tmdbId) === raw ||
-          String(i.tmdbId) === stripped
-      ) || null
+    const found = all.find(
+      (i) =>
+        String(i.id) === raw ||
+        String(i.tmdbId) === raw ||
+        (i.tmdbId && String(i.tmdbId) === stripped)
     );
+    if (found) return found;
+
+    // Reconstruct direct deep-linked live CloudX item: cx_<provider>_<year>_<slug>
+    const customMatch = raw.match(/^cx_([a-z0-9]+)_(\d{4})_([a-z0-9-]+)$/i);
+    if (customMatch) {
+      const [, prov, yr, slug] = customMatch;
+      const reconstructedTitle = slug
+        .split('-')
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+      return {
+        id: raw,
+        tmdbId: null,
+        isCustomEdition: true,
+        media_type: 'movie',
+        title: reconstructedTitle,
+        original_title: reconstructedTitle,
+        year: yr,
+        release_date: `${yr}-01-01`,
+        provider: prov,
+        badge: 'Sub Indo',
+        isDubIndo: false,
+      };
+    }
+    return null;
   }
 };

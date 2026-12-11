@@ -107,17 +107,33 @@ export default function DetailPage({ type: propType }) {
         if (cloudxItem && isMounted) {
           const mediaType = cloudxItem.media_type === 'tv' || type === 'tv' ? 'tv' : 'movie';
           let fullItem = { ...cloudxItem, media_type: mediaType };
-          if (cloudxItem.tmdbId) {
+          const enrichTmdbKey = cloudxItem.tmdbId || cloudxItem.baseTmdbId;
+          if (enrichTmdbKey) {
             try {
-              const tmdbRich = await TmdbService.getDetails(cloudxItem.tmdbId, mediaType);
+              const tmdbRich = await TmdbService.getDetails(enrichTmdbKey, mediaType);
               if (tmdbRich && isMounted) {
-                fullItem = {
-                  ...tmdbRich,
-                  ...cloudxItem,
-                  tmdbId: tmdbRich.id || cloudxItem.tmdbId,
-                  original_title: tmdbRich.original_title || tmdbRich.original_name || cloudxItem.original_title,
-                  media_type: mediaType,
-                };
+                fullItem = cloudxItem.isCustomEdition
+                  ? {
+                      ...tmdbRich,
+                      ...cloudxItem,
+                      id: cloudxItem.id,
+                      tmdbId: null,
+                      baseTmdbId: tmdbRich.id || cloudxItem.baseTmdbId,
+                      title: cloudxItem.title,
+                      original_title: cloudxItem.original_title || cloudxItem.title,
+                      release_date: cloudxItem.release_date || tmdbRich.release_date,
+                      runtime: cloudxItem.runtime || tmdbRich.runtime,
+                      overview: cloudxItem.overview || tmdbRich.overview,
+                      media_type: mediaType,
+                    }
+                  : {
+                      ...tmdbRich,
+                      ...cloudxItem,
+                      tmdbId: tmdbRich.id || cloudxItem.tmdbId,
+                      original_title:
+                        tmdbRich.original_title || tmdbRich.original_name || cloudxItem.original_title,
+                      media_type: mediaType,
+                    };
               }
             } catch {
               // Keep cloudx metadata if TMDB times out
