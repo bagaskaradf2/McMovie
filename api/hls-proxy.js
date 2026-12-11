@@ -68,9 +68,38 @@ async function refreshContainerToken(embedUrl, ref) {
       }
 
       let fallbackUrl = '';
+      let fallbackChildSearch = '';
       if (!streamUrl && !hls2Origin && fallbackCand?.url) {
         const verifiedFallback = await assertPublicHttpUrl(fallbackCand.url);
         fallbackUrl = verifiedFallback.href;
+        if (/latencywriter-uplink\.com/i.test(verifiedFallback.hostname)) {
+          try {
+            const mRes = await safeFetch(
+              verifiedFallback.href,
+              {
+                headers: {
+                  'User-Agent': USER_AGENT,
+                  Referer: fallbackCand.referer || ref || '',
+                },
+                signal: AbortSignal.timeout(3500),
+              },
+              2
+            );
+            if (mRes.ok) {
+              const mTxt = await mRes.text();
+              const childLine = mTxt
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .find((l) => l && !l.startsWith('#'));
+              if (childLine) {
+                const parsedChild = new URL(childLine, verifiedFallback.href);
+                fallbackChildSearch = parsedChild.search;
+              }
+            }
+          } catch {
+            // Keep master fallbackUrl even if child prefetch fails
+          }
+        }
       }
 
       const tokenEntry = {
@@ -78,6 +107,7 @@ async function refreshContainerToken(embedUrl, ref) {
         hls2Origin,
         hls2Search,
         fallbackUrl,
+        fallbackChildSearch,
         expiresAt: Date.now() + TOKEN_TTL_MS,
       };
       if (containerTokenCache.size >= TOKEN_CACHE_MAX) {
@@ -128,8 +158,18 @@ function applyContainerToken(targetUrlObj, tokenInfo, preferStreamFallback = fal
       }
     }
 
-    if (tokenInfo.fallbackUrl && /master\.m3u8$/i.test(targetUrlObj.pathname)) {
-      return new URL(tokenInfo.fallbackUrl);
+    if (tokenInfo.fallbackUrl) {
+      if (/master\.m3u8$/i.test(targetUrlObj.pathname)) {
+        return new URL(tokenInfo.fallbackUrl);
+      }
+      if (/latencywriter-uplink\.com/i.test(targetUrlObj.hostname) && tokenInfo.fallbackChildSearch) {
+        const freshMaster = new URL(tokenInfo.fallbackUrl);
+        const healed = new URL(targetUrlObj.href);
+        healed.protocol = freshMaster.protocol;
+        healed.host = freshMaster.host;
+        healed.search = tokenInfo.fallbackChildSearch;
+        return healed;
+      }
     }
     return targetUrlObj;
   } catch {

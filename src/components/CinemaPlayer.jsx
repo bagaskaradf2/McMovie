@@ -714,7 +714,7 @@ export default function CinemaPlayer({
           !activeStream.preferProxy &&
           activeStream.url &&
           activeStream.url !== activeStream.proxyUrl &&
-          !/playerwish|morencius|imaxstreams|swishsrv/i.test(activeStream.url)
+          !/playerwish|morencius|peytonepre|smoothpre|imaxstreams|swishsrv|latencywriter-uplink/i.test(activeStream.url)
         ) {
           triedDirectRef.current = true;
           startHls(activeStream.url);

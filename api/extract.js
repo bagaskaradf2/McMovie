@@ -682,13 +682,16 @@ export async function GET(request) {
 
       const signedProxy = signProxyUrl(s.url, s.referer || '', s.embedUrl || '', s.origin || '');
 
+      const requiresProxy =
+        Boolean(s.forceProxy) || /tnmr\.org|\/stream\/|latencywriter-uplink\.com/i.test(s.url);
+
       streams.push({
         id: `${s.provider}_${s.host}_${streams.length}`,
         label: `${pLabel} HD ${num}`,
-        url: s.forceProxy ? signedProxy : s.url,
+        url: requiresProxy ? signedProxy : s.url,
         proxyUrl: signedProxy,
         embedUrl: s.embedUrl || '',
-        preferProxy: Boolean(s.forceProxy) || /tnmr\.org|\/stream\//i.test(s.url),
+        preferProxy: requiresProxy,
         type: s.type || 'hls',
         provider: s.provider,
         providerLabel: pLabel,
