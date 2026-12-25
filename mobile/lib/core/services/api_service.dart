@@ -1157,13 +1157,15 @@ class ApiService {
     }
   }
 
-  static Future<StreamSource?> _extractFromVixSrc(
+  static Future<({StreamSource? stream, List<SubtitleItem> subtitles})> _extractFromVixSrc(
     String? tmdbId, {
     required bool isSeries,
     int season = 1,
     int episode = 1,
   }) async {
-    if (tmdbId == null || !RegExp(r'^\d+$').hasMatch(tmdbId)) return null;
+    if (tmdbId == null || !RegExp(r'^\d+$').hasMatch(tmdbId)) {
+      return (stream: null, subtitles: const <SubtitleItem>[]);
+    }
     const ua =
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
     try {
@@ -1176,9 +1178,13 @@ class ApiService {
             headers: {'User-Agent': ua, 'Referer': 'https://vixsrc.to/'},
           )
           .timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return null;
+      if (res.statusCode != 200) {
+        return (stream: null, subtitles: const <SubtitleItem>[]);
+      }
       final data = jsonDecode(res.body);
-      if (data is! Map || data['src'] is! String) return null;
+      if (data is! Map || data['src'] is! String) {
+        return (stream: null, subtitles: const <SubtitleItem>[]);
+      }
 
       final rawSrc = data['src'] as String;
       final embedUrl =
@@ -1189,11 +1195,15 @@ class ApiService {
             headers: {'User-Agent': ua, 'Referer': 'https://vixsrc.to/'},
           )
           .timeout(const Duration(seconds: 5));
-      if (embedRes.statusCode != 200) return null;
+      if (embedRes.statusCode != 200) {
+        return (stream: null, subtitles: const <SubtitleItem>[]);
+      }
 
       final html = embedRes.body;
       final idx = html.indexOf('window.masterPlaylist');
-      if (idx == -1) return null;
+      if (idx == -1) {
+        return (stream: null, subtitles: const <SubtitleItem>[]);
+      }
 
       final end = (idx + 700) <= html.length ? idx + 700 : html.length;
       final blk = html.substring(idx, end);
@@ -1204,7 +1214,7 @@ class ApiService {
       final expMatch =
           RegExp(r'''['"]expires['"]:\s*['"]([^'"]+)['"]''').firstMatch(blk);
       if (urlMatch == null || tokMatch == null || expMatch == null) {
-        return null;
+        return (stream: null, subtitles: const <SubtitleItem>[]);
       }
 
       final canFhd = RegExp(
@@ -1220,7 +1230,39 @@ class ApiService {
       }
       final masterUri = baseUri.replace(queryParameters: qp);
 
-      return StreamSource(
+      // Extract embedded synced subtitles (Indonesian, English, Malay) from VixSrc master playlist
+      final vixSubs = <SubtitleItem>[];
+      try {
+        final mRes = await http
+            .get(
+              masterUri,
+              headers: {'User-Agent': ua, 'Referer': embedUrl},
+            )
+            .timeout(const Duration(seconds: 4));
+        if (mRes.statusCode == 200) {
+          for (final line in mRes.body.split(RegExp(r'\r?\n'))) {
+            if (!line.startsWith('#EXT-X-MEDIA:') || !line.contains('TYPE=SUBTITLES')) {
+              continue;
+            }
+            final uriM = RegExp(r'URI="([^"]+)"').firstMatch(line);
+            if (uriM == null) continue;
+            final subUri = masterUri.resolve(uriM.group(1)!).toString();
+            final langM = RegExp(r'LANGUAGE="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final nameM = RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final code = (langM?.group(1) ?? '').toLowerCase();
+            final name = (nameM?.group(1) ?? '').trim();
+            if (code == 'ind' || code == 'id' || name.toLowerCase().contains('indonesian')) {
+              vixSubs.add(SubtitleItem(label: 'Indonesia (VixSrc Synced)', url: subUri, lang: 'id'));
+            } else if ((code == 'eng' || code == 'en') && !name.toLowerCase().contains('forced')) {
+              vixSubs.add(SubtitleItem(label: 'English ($name)', url: subUri, lang: 'en'));
+            } else if (code == 'may' || code == 'ms' || name.toLowerCase().contains('malay')) {
+              vixSubs.add(SubtitleItem(label: 'Malay (VixSrc)', url: subUri, lang: 'ms'));
+            }
+          }
+        }
+      } catch (_) {}
+
+      final stream = StreamSource(
         id: 'vixsrc_global',
         label: 'Global HD (Native)',
         url: masterUri.toString(),
@@ -1232,9 +1274,10 @@ class ApiService {
           'Referer': embedUrl,
         },
       );
+      return (stream: stream, subtitles: vixSubs);
     } catch (e) {
       debugPrint('vixsrc extract error: $e');
-      return null;
+      return (stream: null, subtitles: const <SubtitleItem>[]);
     }
   }
 
@@ -1495,14 +1538,14 @@ class ApiService {
       }
     }
 
-    final Future<StreamSource?> vixFuture = !item.isDubIndo
+    final Future<({StreamSource? stream, List<SubtitleItem> subtitles})> vixFuture = !item.isDubIndo
         ? _extractFromVixSrc(
             item.tmdbId,
             isSeries: item.isSeries,
             season: season,
             episode: episode,
           )
-        : Future<StreamSource?>.value(null);
+        : Future.value((stream: null, subtitles: const <SubtitleItem>[]));
 
     final Future<List<StreamSource>> vidrockFuture = !item.isDubIndo
         ? _extractFromVidrock(
@@ -1630,9 +1673,15 @@ class ApiService {
       }
     }
 
-    final vixSource = await vixFuture;
+    final vixResult = await vixFuture;
+    final vixSource = vixResult.stream;
     if (vixSource != null && !sources.any((s) => s.provider == 'vixsrc')) {
       sources.add(vixSource);
+    }
+    for (final vs in vixResult.subtitles) {
+      if (!subtitles.any((s) => s.url == vs.url)) {
+        subtitles.add(vs);
+      }
     }
 
     final indomaxSources = await indomaxFuture;
@@ -1642,10 +1691,40 @@ class ApiService {
       }
     }
 
-    if (subtitles.isEmpty && !item.isDubIndo) {
+    if (!item.isDubIndo && !subtitles.any((s) => s.lang == 'id')) {
       final fallbackSubs = await fallbackSubsFuture;
-      subtitles.addAll(fallbackSubs);
+      for (final fs in fallbackSubs) {
+        if (!subtitles.any((s) => s.url == fs.url)) {
+          subtitles.add(fs);
+        }
+      }
     }
+
+    // If still no Indonesian track but an English track exists (e.g. VixSrc English-only),
+    // add synced Auto-Terjemah Indonesian track.
+    if (!item.isDubIndo && !subtitles.any((s) => s.lang == 'id')) {
+      final engTrack = subtitles.where((s) => s.lang == 'en').firstOrNull;
+      if (engTrack != null) {
+        subtitles.insert(
+          0,
+          SubtitleItem(
+            label: 'Indonesia (Auto-Terjemah)',
+            url: 'translate://id/${engTrack.url}',
+            lang: 'id',
+          ),
+        );
+      }
+    }
+
+    subtitles.sort((a, b) {
+      int rank(SubtitleItem s) {
+        if (s.lang == 'id' && !s.url.startsWith('translate://')) return 0;
+        if (s.lang == 'id') return 1;
+        if (s.lang == 'en') return 2;
+        return 3;
+      }
+      return rank(a).compareTo(rank(b));
+    });
 
     final hasSoftSubs = subtitles.any((s) => s.lang == 'id');
 
@@ -1898,6 +1977,8 @@ class ApiService {
       };
       if (url.contains('vdrk.site')) {
         headers['Referer'] = 'https://vidora.ac/';
+      } else if (url.contains('vixsrc.to') || url.contains('vix-content.net')) {
+        headers['Referer'] = 'https://vixsrc.to/';
       } else if (url.startsWith(AppConstants.baseApiUrl)) {
         headers.addAll(AppConstants.apiHeaders);
       }
@@ -1905,7 +1986,31 @@ class ApiService {
           .get(Uri.parse(Uri.encodeFull(url)), headers: headers)
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200 && res.body.trim().isNotEmpty) {
-        return _normalizeSubtitleToVtt(res.body);
+        final body = res.body;
+        // HLS subtitle playlist (e.g. VixSrc #EXTM3U pointing to .vtt chunks)
+        if (body.trimLeft().startsWith('#EXTM3U')) {
+          final baseUri = res.request?.url ?? Uri.parse(url);
+          final vttUrls = body
+              .split(RegExp(r'\r?\n'))
+              .map((l) => l.trim())
+              .where((l) => l.isNotEmpty && !l.startsWith('#'))
+              .map((l) => baseUri.resolve(l).toString())
+              .toList();
+          if (vttUrls.isEmpty) return null;
+          final chunks = await Future.wait(
+            vttUrls.take(12).map((u) async {
+              try {
+                final r = await http.get(Uri.parse(u), headers: headers).timeout(const Duration(seconds: 8));
+                return r.statusCode == 200 ? r.body : '';
+              } catch (_) {
+                return '';
+              }
+            }),
+          );
+          final merged = chunks.where((c) => c.trim().isNotEmpty).join('\n\n');
+          return merged.trim().isNotEmpty ? _normalizeSubtitleToVtt(merged) : null;
+        }
+        return _normalizeSubtitleToVtt(body);
       }
     } catch (_) {}
     return null;

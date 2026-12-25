@@ -354,6 +354,53 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
       masterUrl.searchParams.set('h', '1');
     }
 
+    const vixSubs = [];
+    try {
+      const mRes = await fetch(masterUrl.toString(), {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+          Referer: embedUrl,
+        },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (mRes.ok) {
+        const mText = await mRes.text();
+        for (const line of mText.split(/\r?\n/)) {
+          if (!line.startsWith('#EXT-X-MEDIA:') || !line.includes('TYPE=SUBTITLES')) continue;
+          const uriM = line.match(/URI="([^"]+)"/);
+          if (!uriM) continue;
+          const subM3u8Url = new URL(uriM[1], masterUrl).toString();
+          const code = (line.match(/LANGUAGE="([^"]+)"/i)?.[1] || '').toLowerCase();
+          const name = (line.match(/NAME="([^"]+)"/i)?.[1] || '').trim();
+          const isIndo = code === 'ind' || code === 'id' || /indonesian/i.test(name);
+          const isEng = (code === 'eng' || code === 'en') && !/forced/i.test(name);
+          if (!isIndo && !isEng) continue;
+          try {
+            const sr = await fetch(subM3u8Url, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+                Referer: embedUrl,
+              },
+              signal: AbortSignal.timeout(3000),
+            });
+            if (sr.ok) {
+              const st = await sr.text();
+              const vttLine = st.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
+              if (vttLine) {
+                const vttUrl = new URL(vttLine, subM3u8Url).toString();
+                vixSubs.push({
+                  url: vttUrl,
+                  label: isIndo ? 'Indonesia (VixSrc Synced)' : `English (${name})`,
+                  lang: isIndo ? 'id' : 'en',
+                  referer: 'https://vixsrc.to/',
+                });
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+
     return {
       provider: 'vixsrc',
       providerLabel: 'Global HD',
@@ -371,7 +418,7 @@ async function extractFromVixSrc(tmdbId, type, season, episode) {
           forceProxy: true,
         },
       ],
-      subtitles: [],
+      subtitles: vixSubs,
     };
   } catch {
     return null;
